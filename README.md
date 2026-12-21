@@ -2,6 +2,8 @@
 
 PWA personal para ordenar una lesión, medirla con la cámara y preparar la consulta con Claude y con el ortopedista.
 
+App: **https://doctor.dafhq.com** (GitHub Pages con dominio propio).
+
 **No diagnostica.** Ordena la información, mide el rango de movimiento y arma un paquete para pedir una segunda opinión.
 
 ## Qué hace (v1)
