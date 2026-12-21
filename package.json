@@ -1,0 +1,7 @@
+{
+  "name": "doctor",
+  "private": true,
+  "description": "Doctor: PWA personal para ordenar lesiones, medirlas con la cámara y preparar la consulta.",
+  "scripts": { "test": "node --test --test-concurrency=1 tests/*.test.cjs" },
+  "devDependencies": { "playwright": "1.63.0" }
+}

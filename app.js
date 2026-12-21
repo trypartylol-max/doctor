@@ -1,0 +1,327 @@
+// Doctor · interfaz. Una sola página: inicio (casos), caso (Historia, Medir, Diario, Archivos, Consultar) y Ajustes.
+(() => {
+  DOC.VERSION = 'v1.0';
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmtDate = iso => { try { return new Date(iso).toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' }); } catch { return ''; } };
+  const fmtSize = n => n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
+  const app = () => $('#app');
+  const TABS = [['historia', 'Historia'], ['medir', 'Medir'], ['diario', 'Diario'], ['archivos', 'Archivos'], ['consultar', 'Consultar']];
+
+  DOC.toast = msg => {
+    const t = $('#toast'); t.textContent = msg; t.hidden = false;
+    clearTimeout(DOC._tt); DOC._tt = setTimeout(() => { t.hidden = true; }, 2600);
+  };
+
+  let saveT = null;
+  const saveSoon = () => { clearTimeout(saveT); saveT = setTimeout(DOC.save, 300); };
+
+  const route = () => {
+    const h = location.hash.replace(/^#\/?/, '').split('/');
+    if (h[0] === 'caso' && DOC.caseById(h[1])) return { view: 'caso', id: h[1], tab: TABS.some(t => t[0] === h[2]) ? h[2] : 'historia' };
+    if (h[0] === 'ajustes') return { view: 'ajustes' };
+    return { view: 'inicio' };
+  };
+
+  // ---------- piezas ----------
+  const chips = (field, options, selected, multi) => `<div class="chips" role="group">${options.map(o => {
+    const on = multi ? (selected || []).includes(o) : selected === o;
+    return `<button type="button" class="chip${on ? ' on' : ''}" data-qc="${field}" data-v="${esc(o)}" ${multi ? 'data-multi' : ''} aria-pressed="${on}">${esc(o)}</button>`;
+  }).join('')}</div>`;
+  const field = (label, html, hint) => `<div class="field"><div class="lbl">${label}</div>${hint ? `<p class="hint">${hint}</p>` : ''}${html}</div>`;
+  const text = (f, v, ph, rows) => rows ? `<textarea data-q="${f}" rows="${rows}" placeholder="${esc(ph || '')}">${esc(v || '')}</textarea>` : `<input data-q="${f}" value="${esc(v || '')}" placeholder="${esc(ph || '')}">`;
+  const slider = (f, v, label) => `<label class="slider"><span>${label}</span><input type="range" min="0" max="10" step="1" data-q="${f}" value="${v ?? 0}" data-touched="${v != null}"><output>${v ?? '—'}</output></label>`;
+
+  const lastMed = (c, test, side) => (c.meds || []).filter(m => m.test === test && m.side === side).sort((a, b) => b.date.localeCompare(a.date))[0];
+  const medSummary = c => {
+    const R = DOC.REGIONS[c.region];
+    return R.tests.map(k => {
+      const d = lastMed(c, k, 'D'), i = lastMed(c, k, 'I');
+      if (!d && !i) return '';
+      return `${DOC.TESTS[k].short}: ${d ? 'D ' + d.max + '°' : ''}${d && i ? ' · ' : ''}${i ? 'I ' + i.max + '°' : ''}`;
+    }).filter(Boolean).join(' — ');
+  };
+
+  // ---------- inicio ----------
+  function viewInicio() {
+    const cases = DOC.data.cases.slice().sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
+    return `
+    <header class="top"><h1>Doctor</h1><a class="iconbtn" href="#/ajustes" aria-label="Ajustes">⚙︎</a></header>
+    <main class="wrap">
+      ${cases.length ? `<ul class="cases">${cases.map(c => {
+        const R = DOC.REGIONS[c.region], al = (c.q && c.q.alarma || []).length, ms = medSummary(c);
+        return `<li><a class="case" href="#/caso/${c.id}"><div><b>${esc(c.title)}</b>${al ? '<span class="badge red">alarma</span>' : ''}</div>
+          <small>${[c.title !== DOC.zoneName(c.region, c.side) ? esc(DOC.zoneName(c.region, c.side)) : '', c.q && c.q.desde ? 'desde ' + esc(DOC.fmtMonth(c.q.desde)) : '', (n => n === 1 ? '1 archivo' : n + ' archivos')((c.files || []).length)].filter(Boolean).join(' · ')}</small>
+          ${ms ? `<small class="ms">${esc(ms)}</small>` : ''}</a></li>`;
+      }).join('')}</ul>` : `
+      <div class="empty"><h2>Tu caso, ordenado</h2>
+        <ol><li>Crea un caso por lesión y responde la historia.</li><li>Mídete con la cámara: rango de movimiento y dónde duele.</li><li>Sube tus informes y toca <b>Consultar</b> para llevarlo todo a Claude.</li></ol></div>`}
+      <section class="new" id="newCase">
+        <h2>Nuevo caso</h2>
+        <div class="lbl">Zona</div>
+        <div class="chips">${Object.entries(DOC.REGIONS).map(([k, r]) => `<button type="button" class="chip" data-nc-region="${k}" aria-pressed="false">${r.name}</button>`).join('')}</div>
+        <div class="lbl">Lado</div>
+        <div class="chips">${Object.entries(DOC.SIDES).map(([k, s]) => `<button type="button" class="chip" data-nc-side="${k}" aria-pressed="false">${s[0].toUpperCase() + s.slice(1)}</button>`).join('')}<button type="button" class="chip" data-nc-side="" aria-pressed="false">No aplica</button></div>
+        <button class="primary" data-act="create" disabled>Crear caso</button>
+      </section>
+      <p class="disc">${DOC.DISCLAIMER} Tus datos se guardan solo en este teléfono.</p>
+    </main>`;
+  }
+
+  // ---------- caso ----------
+  function viewCaso(c, tab) {
+    const al = (c.q && c.q.alarma) || [];
+    return `
+    <header class="top"><a class="iconbtn" href="#/" aria-label="Volver">‹</a><h1 class="t">${esc(c.title)}</h1><span></span></header>
+    <nav class="tabs" role="tablist">${TABS.map(([k, n]) => `<a role="tab" href="#/caso/${c.id}/${k}" aria-selected="${k === tab}">${n}</a>`).join('')}</nav>
+    ${al.length ? `<div class="alarm" role="alert"><b>Señales de alarma:</b> ${esc(al.join('; '))}. Esto no debe esperar a la app: consulta pronto con un médico, o ve a urgencias si es fuerte, repentino o va a más.</div>` : ''}
+    <main class="wrap" id="tab">${({ historia: tabHistoria, medir: tabMedir, diario: tabDiario, archivos: tabArchivos, consultar: tabConsultar })[tab](c)}</main>`;
+  }
+
+  function tabHistoria(c) {
+    const R = DOC.REGIONS[c.region], q = c.q || {};
+    return `<form class="hist" autocomplete="off" onsubmit="return false">
+      ${field('Nombre del caso', `<input data-case="title" value="${esc(c.title)}">`)}
+      ${field('¿Cómo empezó?', chips('inicio', DOC.INICIO, q.inicio) + text('inicioTxt', q.inicioTxt, 'Cuéntalo: cómo fue, qué sentiste en el momento', 3))}
+      ${field('¿Desde cuándo?', `<input type="month" data-q="desde" value="${esc(q.desde || '')}">`)}
+      ${field('¿Dónde duele exactamente?', (R.zonas.length ? chips('zonas', R.zonas, q.zonas, true) : '') + text('zonasTxt', q.zonasTxt, 'Señala con palabras: ej. dos dedos bajo la punta del hombro, por fuera', 2), 'Marca todas las que apliquen.')}
+      ${field('Dolor de 0 a 10', slider('dReposo', q.dReposo, 'En reposo') + slider('dMov', q.dMov, 'Al moverlo') + slider('dNoche', q.dNoche, 'De noche'))}
+      ${field('¿Qué notas?', chips('sintomas', R.sintomas, q.sintomas, true))}
+      ${field('¿Qué lo empeora?', text('empeora', q.empeora, 'Movimientos, posturas, momentos del día, trabajo…', 2))}
+      ${field('¿Qué lo alivia?', text('alivia', q.alivia, 'Reposo, calor, ciertas posiciones…', 2))}
+      ${field('¿Qué se ha hecho hasta ahora?', chips('hecho', DOC.HECHO, q.hecho, true))}
+      ${field('¿Qué te dijeron los médicos?', text('dijeron', q.dijeron, 'Diagnóstico, recomendaciones, palabras exactas si las recuerdas', 3))}
+      ${field('¿Te propusieron cirugía?', chips('cirugia', DOC.CIRUGIA, q.cirugia) + text('cirugiaTxt', q.cirugiaTxt, 'Qué cirugía, quién, cuándo', 2))}
+      ${field('¿Qué quieres volver a hacer?', text('objetivo', q.objetivo, 'Ej: entrenar sin dolor, cargar peso, dormir de ese lado', 2))}
+      ${field('Señales de alarma', chips('alarma', R.alarma, q.alarma, true), 'Si marcas alguna, ve al médico sin esperar.')}
+      <p class="mute">Se guarda solo mientras escribes.</p>
+      <button type="button" class="danger" data-act="delcase">Borrar este caso</button>
+    </form>`;
+  }
+
+  function tabMedir(c) {
+    const R = DOC.REGIONS[c.region];
+    if (!R.tests.length) return '<p class="mute">Por ahora la medición con cámara funciona para hombro y rodilla.</p>';
+    const inj = c.side || 'D', oth = inj === 'D' ? 'I' : 'D';
+    const cards = R.tests.map(k => {
+      const T = DOC.TESTS[k], a = lastMed(c, k, inj), b = lastMed(c, k, oth);
+      const res = s => { const m = lastMed(c, k, s); return m ? `<b>${m.max}°</b> <small>${fmtDate(m.date)}${(m.marks || []).some(x => x.pain) ? ' · dolor en ' + m.marks.filter(x => x.pain).map(x => x.a + '°').join(', ') : ''}</small>` : '<small>sin medir</small>'; };
+      return `<section class="card test">
+        <h3>${esc(T.name)}</h3><p class="mute">${esc(T.view)}</p>
+        <div class="sides"><div><span>${DOC.SIDES[inj][0].toUpperCase() + DOC.SIDES[inj].slice(1)}${c.side ? ' (lesión)' : ''}</span>${res(inj)}</div><div><span>${DOC.SIDES[oth][0].toUpperCase() + DOC.SIDES[oth].slice(1)}</span>${res(oth)}</div></div>
+        ${a && b ? `<p class="diff">Diferencia: <b>${Math.abs(a.max - b.max)}°</b></p>` : ''}
+        <div class="row"><button class="primary" data-meas="${k}" data-side="${inj}">Medir ${DOC.SIDES[inj]}</button><button data-meas="${k}" data-side="${oth}">Medir ${DOC.SIDES[oth]}</button></div>
+      </section>`;
+    }).join('');
+    const hist = (c.meds || []).slice().sort((a, b) => b.date.localeCompare(a.date));
+    return `<p class="hint">Mide los dos lados: la diferencia entre el sano y el lesionado es el dato más útil. Teléfono apoyado, buena luz y ropa ajustada.</p>${cards}
+      ${hist.length ? `<details class="card"><summary>Historial (${hist.length})</summary><ul class="rows">${hist.map(m => `<li><div><b>${esc(DOC.TESTS[m.test].short)} ${DOC.SIDES[m.side]} · ${m.max}°</b><small>${fmtDate(m.date)}${m.note ? ' · ' + esc(m.note) : ''}</small></div><button class="ghost sm" data-delmed="${m.id}" aria-label="Borrar medición">Borrar</button></li>`).join('')}</ul></details>` : ''}`;
+  }
+
+  function tabDiario(c) {
+    const d = (c.diary || []).slice().reverse();
+    return `<section class="card"><h3>¿Cómo está hoy?</h3>
+      <label class="slider"><span>Dolor</span><input type="range" min="0" max="10" value="3" id="dPain"><output>3</output></label>
+      <input id="dNote" placeholder="Nota: qué hiciste, qué dolió (opcional)">
+      <button class="primary" data-act="diary">Guardar</button></section>
+      ${d.length ? `<ul class="rows">${d.map(x => `<li><div><b>${x.pain}/10</b><small>${fmtDate(x.date)}${x.note ? ' · ' + esc(x.note) : ''}</small></div><button class="ghost sm" data-deldiary="${x.id}">Borrar</button></li>`).join('')}</ul>` : '<p class="mute">Una entrada al día basta para ver la evolución.</p>'}`;
+  }
+
+  function tabArchivos(c) {
+    const f = (c.files || []).slice().sort((a, b) => b.date.localeCompare(a.date));
+    return `<label class="btn primary">Agregar archivos<input type="file" id="fileIn" accept="image/*,application/pdf" multiple></label>
+      <p class="hint">Informes, resultados, resonancias en PDF o fotos de papeles. Quedan solo en este teléfono.</p>
+      ${f.length ? `<ul class="files">${f.map(x => `<li><button class="thumb" data-open="${x.id}" aria-label="Ver ${esc(x.name)}">${x.type.startsWith('image/') ? `<img data-thumb="${x.id}" alt="">` : '<span>PDF</span>'}</button>
+        <div><b>${esc(x.name)}</b><small>${fmtDate(x.date)} · ${fmtSize(x.size)}${x.kind === 'medicion' ? ' · medición' : ''}</small></div>
+        <button class="ghost sm" data-delfile="${x.id}">Borrar</button></li>`).join('')}</ul>` : '<p class="mute">Todavía no hay archivos.</p>'}`;
+  }
+
+  function tabConsultar(c) {
+    const q = c.q || {}, keys = ['inicio', 'desde', 'zonas', 'dMov', 'sintomas', 'empeora', 'hecho', 'dijeron', 'cirugia', 'objetivo'];
+    const done = keys.filter(k => q[k] != null && q[k] !== '' && !(Array.isArray(q[k]) && !q[k].length)).length;
+    const nf = (c.files || []).length, nm = (c.meds || []).length, nd = (c.diary || []).length;
+    const prev = (c.consults || []).slice().reverse();
+    return `<section class="card"><h3>Qué va en la consulta</h3>
+      <ul class="check"><li class="${done >= 7 ? 'ok' : ''}">Historia: ${done} de ${keys.length} respuestas clave</li><li class="${nm ? 'ok' : ''}">Mediciones: ${nm}</li><li class="${nf ? 'ok' : ''}">Archivos: ${nf}</li><li class="${nd ? 'ok' : ''}">Diario: ${nd} entradas</li></ul>
+      ${done < 7 ? '<p class="hint">Cuanto más completa la historia, menos preguntas tendrá que hacerte Claude.</p>' : ''}</section>
+      <ol class="steps">
+        <li><button class="primary" data-act="copy">1 · Copiar consulta</button></li>
+        <li><button data-act="share" ${nf ? '' : 'disabled'}>2 · Compartir archivos (${nf})</button><small>Elige la app de Claude. Si no aparece, guárdalos en Archivos y adjúntalos desde Claude.</small></li>
+        <li><a class="btn" href="https://claude.ai/new" target="_blank" rel="noopener">3 · Abrir Claude</a><small>Pega el texto, adjunta los archivos y envía. Responde sus preguntas allí.</small></li>
+      </ol>
+      <section class="card"><h3>4 · Guarda la respuesta</h3><p class="hint">Pega aquí el resumen final de Claude. Queda en el caso y va en la próxima consulta.</p>
+        <textarea id="cResp" rows="5" placeholder="Pega aquí la respuesta de Claude"></textarea>
+        <button class="primary" data-act="saveresp">Guardar respuesta</button></section>
+      ${prev.map(p => `<details class="card"><summary>Respuesta del ${fmtDate(p.date)}</summary><div class="resp">${esc(p.text)}</div><button class="ghost sm" data-delresp="${p.id}">Borrar</button></details>`).join('')}
+      <details class="card"><summary>Ver el texto que se copia</summary><pre class="pkg" id="pkg">${esc(DOC.buildConsult(c))}</pre></details>`;
+  }
+
+  // ---------- ajustes ----------
+  function viewAjustes() {
+    const p = DOC.data.profile || {}, s = DOC.data.settings || {};
+    const pf = (k, label, ph) => `<div class="field"><div class="lbl">${label}</div><input data-p="${k}" value="${esc(p[k] || '')}" placeholder="${esc(ph || '')}"></div>`;
+    return `<header class="top"><a class="iconbtn" href="#/" aria-label="Volver">‹</a><h1 class="t">Ajustes</h1><span></span></header>
+    <main class="wrap">
+      <section class="card"><h3>Sobre ti</h3><p class="hint">Va en todas las consultas. Solo en este teléfono.</p>
+        ${pf('edad', 'Edad', 'Ej: 34')}${pf('sexo', 'Sexo', '')}${pf('mano', 'Mano dominante', 'Derecha / izquierda')}
+        ${pf('trabajo', 'Trabajo o actividad diaria', 'Ej: oficina, de pie todo el día, cargo peso')}${pf('deporte', 'Deporte o entrenamiento', 'Qué, cuántas veces por semana')}
+        ${pf('otras', 'Otras condiciones o medicación', 'Lo que un médico debería saber')}</section>
+      <section class="card"><h3>Medición</h3><label class="chk"><input type="checkbox" data-s="voz" ${s.voz === false ? '' : 'checked'}> Decir en voz alta los ángulos marcados</label></section>
+      <section class="card"><h3>Copia de seguridad</h3><p class="hint">Todo vive en este teléfono. Guarda una copia de vez en cuando (incluye los archivos).</p>
+        <div class="row"><button data-act="export">Exportar copia</button><label class="btn">Importar copia<input type="file" id="impIn" accept="application/json,.json"></label></div></section>
+      <section class="card"><h3>Instalar</h3><p class="hint">En Safari: Compartir → Añadir a pantalla de inicio. Así funciona sin conexión y a pantalla completa.</p><p class="mute" id="offline"></p></section>
+      <button class="danger" data-act="wipe">Borrar todos los datos</button>
+      <p class="disc">Doctor ${DOC.VERSION}. ${DOC.DISCLAIMER} La detección de pose usa MediaPipe (Google, Apache 2.0) y funciona en el teléfono, sin enviar imágenes.</p>
+    </main>`;
+  }
+
+  // ---------- render ----------
+  const urls = [];
+  DOC.render = () => {
+    urls.splice(0).forEach(u => URL.revokeObjectURL(u));
+    const r = route();
+    const scrollKey = location.hash;
+    if (r.view === 'caso') app().innerHTML = viewCaso(DOC.caseById(r.id), r.tab);
+    else if (r.view === 'ajustes') app().innerHTML = viewAjustes();
+    else app().innerHTML = viewInicio();
+    if (DOC._lastHash !== scrollKey) window.scrollTo(0, 0);
+    DOC._lastHash = scrollKey;
+    $$('img[data-thumb]').forEach(async img => { const b = await DOC.blobs.get(img.dataset.thumb).catch(() => null); if (b) { const u = URL.createObjectURL(b); urls.push(u); img.src = u; } });
+    if (r.view === 'ajustes') offlineStatus();
+  };
+  window.addEventListener('hashchange', DOC.render);
+
+  function offlineStatus() {
+    const el = $('#offline'); if (!el || !navigator.serviceWorker || !navigator.serviceWorker.controller) return;
+    const ch = new MessageChannel();
+    ch.port1.onmessage = e => { el.textContent = e.data ? '✓ Lista para usar sin conexión.' : 'Descargando para uso sin conexión…'; };
+    navigator.serviceWorker.controller.postMessage('check', [ch.port2]);
+  }
+
+  const cur = () => { const r = route(); return r.view === 'caso' ? DOC.caseById(r.id) : null; };
+  const touch = c => { c.updated = new Date().toISOString(); };
+
+  // ---------- eventos ----------
+  let nc = { region: null, side: null };
+  document.addEventListener('click', async e => {
+    const t = e.target.closest('button, a');
+    if (!t || t.closest('#measure')) return;
+    const c = cur();
+
+    if (t.dataset.ncRegion != null || t.dataset.ncSide != null) {
+      const k = t.dataset.ncRegion != null ? 'region' : 'side';
+      nc[k] = t.dataset.ncRegion ?? t.dataset.ncSide;
+      $$(k === 'region' ? '[data-nc-region]' : '[data-nc-side]').forEach(b => { const on = b === t; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+      $('[data-act=create]').disabled = !(nc.region && nc.side != null);
+      return;
+    }
+    if (t.dataset.qc) {
+      const q = (c.q = c.q || {}), f = t.dataset.qc, v = t.dataset.v;
+      if (t.hasAttribute('data-multi')) {
+        const a = (q[f] = q[f] || []), i = a.indexOf(v);
+        if (i >= 0) a.splice(i, 1); else a.push(v);
+        t.classList.toggle('on', i < 0); t.setAttribute('aria-pressed', i < 0);
+      } else {
+        const on = q[f] !== v; q[f] = on ? v : null;
+        $$(`[data-qc="${f}"]`, t.parentNode).forEach(b => { const x = b === t && on; b.classList.toggle('on', x); b.setAttribute('aria-pressed', x); });
+      }
+      touch(c); DOC.save();
+      if (f === 'alarma') DOC.render();
+      return;
+    }
+    if (t.dataset.meas) { DOC.measure.open(c.id, t.dataset.meas, t.dataset.side); return; }
+    if (t.dataset.delmed) { if (confirm('¿Borrar esta medición?')) { const m = c.meds.find(x => x.id === t.dataset.delmed); c.meds = c.meds.filter(x => x !== m); DOC.save(); DOC.render(); } return; }
+    if (t.dataset.deldiary) { c.diary = c.diary.filter(x => x.id !== t.dataset.deldiary); DOC.save(); DOC.render(); return; }
+    if (t.dataset.delresp) { if (confirm('¿Borrar esta respuesta?')) { c.consults = c.consults.filter(x => x.id !== t.dataset.delresp); DOC.save(); DOC.render(); } return; }
+    if (t.dataset.delfile) {
+      if (!confirm('¿Borrar este archivo del teléfono?')) return;
+      await DOC.blobs.del(t.dataset.delfile).catch(() => {});
+      c.files = c.files.filter(x => x.id !== t.dataset.delfile); DOC.save(); DOC.render(); return;
+    }
+    if (t.dataset.open) { openFile(c, t.dataset.open); return; }
+
+    const act = t.dataset.act;
+    if (act === 'create') {
+      const c2 = { id: DOC.uid(), region: nc.region, side: nc.side || null, title: DOC.zoneName(nc.region, nc.side), created: new Date().toISOString(), q: {}, meds: [], diary: [], files: [], consults: [] };
+      c2.updated = c2.created; DOC.data.cases.push(c2); DOC.save(); nc = { region: null, side: null };
+      location.hash = `#/caso/${c2.id}/historia`;
+    } else if (act === 'delcase') {
+      if (!confirm(`¿Borrar «${c.title}» con todo lo que tiene? No se puede deshacer.`)) return;
+      for (const f of c.files || []) await DOC.blobs.del(f.id).catch(() => {});
+      DOC.data.cases = DOC.data.cases.filter(x => x !== c); DOC.save(); location.hash = '#/';
+    } else if (act === 'diary') {
+      (c.diary = c.diary || []).push({ id: DOC.uid(), date: new Date().toISOString(), pain: +$('#dPain').value, note: $('#dNote').value.trim() });
+      touch(c); DOC.save(); DOC.render(); DOC.toast('Guardado en el diario');
+    } else if (act === 'copy') {
+      const txt = DOC.buildConsult(c);
+      try { await navigator.clipboard.writeText(txt); DOC.toast('Consulta copiada'); }
+      catch { const p = $('#pkg'); p.closest('details').open = true; const r = document.createRange(); r.selectNodeContents(p); const s = getSelection(); s.removeAllRanges(); s.addRange(r); DOC.toast('Selecciona y copia el texto'); }
+    } else if (act === 'share') {
+      const files = [];
+      for (const f of c.files || []) { const b = await DOC.blobs.get(f.id).catch(() => null); if (b) files.push(new File([b], f.name, { type: f.type })); }
+      if (navigator.canShare && navigator.canShare({ files })) {
+        try { await navigator.share({ files, title: c.title }); } catch (err) { if (err.name !== 'AbortError') DOC.toast('No se pudo compartir'); }
+      } else {
+        files.forEach(f => { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); });
+        DOC.toast('Archivos descargados');
+      }
+    } else if (act === 'saveresp') {
+      const v = $('#cResp').value.trim(); if (!v) return;
+      (c.consults = c.consults || []).push({ id: DOC.uid(), date: new Date().toISOString(), text: v });
+      touch(c); DOC.save(); DOC.render(); DOC.toast('Respuesta guardada');
+    } else if (act === 'export') {
+      const blob = await DOC.exportAll(), name = `doctor-copia-${new Date().toISOString().slice(0, 10)}.json`, file = new File([blob], name, { type: 'application/json' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch {} }
+      else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); }
+    } else if (act === 'wipe') {
+      if (confirm('¿Borrar TODOS los casos, mediciones y archivos de este teléfono?') && confirm('Última confirmación: no se puede deshacer.')) { await DOC.wipe(); location.hash = '#/'; DOC.render(); }
+    }
+  });
+
+  async function openFile(c, id) {
+    const f = c.files.find(x => x.id === id), b = await DOC.blobs.get(id).catch(() => null);
+    if (!f || !b) { DOC.toast('No encuentro el archivo'); return; }
+    const u = URL.createObjectURL(b); urls.push(u);
+    if (f.type.startsWith('image/')) {
+      const v = $('#viewer'); v.innerHTML = `<button class="iconbtn close" data-close aria-label="Cerrar">✕</button><img src="${u}" alt="${esc(f.name)}">`; v.hidden = false;
+      v.onclick = () => { v.hidden = true; v.innerHTML = ''; };
+    } else window.open(u, '_blank');
+  }
+
+  document.addEventListener('input', e => {
+    const t = e.target, c = cur();
+    if (t.dataset.q && c) {
+      const q = (c.q = c.q || {});
+      q[t.dataset.q] = t.type === 'range' ? +t.value : t.value;
+      if (t.type === 'range') { t.nextElementSibling.textContent = t.value; t.dataset.touched = 'true'; }
+      touch(c); saveSoon();
+    } else if (t.dataset.case && c) {
+      c[t.dataset.case] = t.value; $('.top .t').textContent = t.value || '—'; touch(c); saveSoon();
+    } else if (t.dataset.p) {
+      (DOC.data.profile = DOC.data.profile || {})[t.dataset.p] = t.value.trim(); saveSoon();
+    } else if (t.id === 'dPain') t.nextElementSibling.textContent = t.value;
+  });
+
+  document.addEventListener('change', async e => {
+    const t = e.target, c = cur();
+    if (t.dataset.s) { DOC.data.settings = Object.assign(DOC.data.settings || {}, { [t.dataset.s]: t.checked }); DOC.save(); }
+    if (t.id === 'fileIn' && c) {
+      const list = [...t.files]; t.value = '';
+      for (const file of list) {
+        const f = { id: DOC.uid(), name: file.name || 'archivo', type: file.type || 'application/octet-stream', size: file.size, date: new Date().toISOString(), kind: 'informe' };
+        try { await DOC.blobs.put(f.id, file); (c.files = c.files || []).push(f); } catch { DOC.toast('No pude guardar ' + f.name); }
+      }
+      touch(c); DOC.save(); DOC.render(); if (list.length) DOC.toast(list.length === 1 ? 'Archivo agregado' : `${list.length} archivos agregados`);
+    }
+    if (t.id === 'impIn' && t.files[0]) {
+      if (!confirm('Importar reemplaza todos los datos actuales por los de la copia. ¿Seguir?')) { t.value = ''; return; }
+      try { await DOC.importAll(t.files[0]); DOC.toast('Copia importada'); location.hash = '#/'; DOC.render(); }
+      catch (err) { DOC.toast(err.message || 'No pude importar la copia'); }
+      t.value = '';
+    }
+  });
+
+  if ('serviceWorker' in navigator && location.protocol === 'https:' && !DOC.testMode) navigator.serviceWorker.register('./sw.js').catch(() => {});
+  DOC.render();
+})();
