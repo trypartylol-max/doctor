@@ -108,7 +108,7 @@
       if (a !== b) { st.textContent = 'No coinciden.'; return; }
       end(a);
     };
-    setTimeout(() => f.a.focus(), 30);
+    f.a.focus(); // enseguida: con retraso le quita el cursor a quien ya está escribiendo
   });
   async function askCurrent() {
     let error = '';
