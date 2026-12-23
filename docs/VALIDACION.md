@@ -22,7 +22,7 @@ Con la app **instalada** (Safari → Compartir → Añadir a pantalla de inicio)
 - [ ] Diario → marcar ejercicios del día; ver el gráfico de evolución después de varias entradas.
 
 ## 0e. Lo nuevo de la v9
-- [ ] Hacer chequeo: un toque por zona, Guardar, y vuelve a Inicio.
+- [ ] Hoy: marcar ejercicios, tocar una zona y elegir el dolor, y «Ya está» en el pendiente.
 - [ ] Para el médico: cambiar de idioma, escribir una pregunta propia y Compartir.
 
 ## 1. Caso y historia

@@ -158,17 +158,19 @@ test('archivos en el teléfono, respuesta guardada y copia de seguridad', async 
   await shot(page, '6-archivos');
   await tab(page, 'diario');
   const zona = await page.evaluate(() => location.hash);
-  await page.evaluate(() => { location.hash = '#/chequeo'; });
-  assert.equal(await page.isDisabled('[data-act=chksave]'), true);
-  await page.click('[data-pain="4"]'); await page.fill('#chkNote', 'subí escaleras');
-  await page.click('[data-act=chksave]'); await page.waitForSelector('.cases');
+  await page.evaluate(() => { location.hash = '#/'; }); await page.waitForSelector('.voy');
+  await page.click('.voy summary'); await page.click('[data-pain="7"]');
+  await page.click('.voy summary'); await page.click('[data-pain="4"]'); // cambia el de hoy, no agrega otro
+  assert.match(await page.textContent('.voy .est'), /4\/10/);
+  assert.equal(await page.evaluate(() => DOC.data.cases[0].diary.length), 1);
+  await page.waitForSelector('.cases');
   await page.evaluate(h => { location.hash = h; }, zona); await page.waitForSelector('.rows', { state: 'attached' });
   assert.match(await page.textContent('.rows'), /4\/10/);
   await tab(page, 'consultar');
   await page.fill('#cResp', 'Hipótesis de prueba. Plan: ejercicios 6 semanas.');
   await page.click('[data-act=saveresp]');
   assert.match(await page.textContent('#pkg'), /Tu respuesta anterior[\s\S]*ejercicios 6 semanas/);
-  assert.match(await page.textContent('#pkg'), /Diario de dolor[\s\S]*4\/10 — subí escaleras/);
+  assert.match(await page.textContent('#pkg'), /Diario de dolor[\s\S]*4\/10/);
   await shot(page, '7-consultar');
   // Exportar → borrar todo → importar
   const n = await page.evaluate(async () => {
@@ -589,7 +591,7 @@ test('Face ID (passkey con PRF): activar, abrir, cambiar PIN y quitar', async t 
   assert.deepEqual(errors, []);
 });
 
-test('inicio simple, tendencia y hoja para el médico en hebreo y español', async t => {
+test('pantalla Hoy, tendencia y hoja para el médico en hebreo y español', async t => {
   const { page, errors } = await newPage(t);
   await createCase(page, 'rodilla', 'D');
   await page.evaluate(() => {
@@ -599,7 +601,15 @@ test('inicio simple, tendencia y hoja para el médico en hebreo y español', asy
     DOC.save(); location.hash = '#/';
   });
   await page.waitForSelector('.cases');
-  assert.match(await page.textContent('.case'), /Rodilla derecha\s*Mejor\s*Pedir turno/);
+  assert.match(await page.textContent('#app'), /Pendiente\s*Pedir turno/);
+  await page.click('.voy summary'); await page.click('[data-pain="2"]');
+  assert.match(await page.textContent('.voy .est'), /2\/10 · Mejor/);
+  await page.click('.voy summary'); await page.click('[data-pain="2"]'); // tocar otra vez lo borra
+  // Los ejercicios de la zona se marcan desde Hoy
+  await page.evaluate(() => { DOC.data.cases[0].plan = { items: [{ id: 'a', name: 'Puente', dose: '' }], from: new Date().toISOString(), log: {} }; DOC.save(); DOC.render(); });
+  await page.click('.pchk'); assert.match(await page.textContent('#app'), /listo por hoy/);
+  await page.click('[data-act=pasohecho]'); assert.ok(!/Pendiente/.test(await page.textContent('#app')));
+  await page.click('.bar a[href="#/mas"]'); assert.match(await page.textContent('.case'), /Rodilla derecha\s*Mejor/);
   await page.click('a[href="#/medico"]');
   assert.equal(await page.getAttribute('.med > div', 'dir'), 'rtl');
   assert.match(await page.textContent('.med'), /ברך ימין[\s\S]*סיכום לבדיקה[\s\S]*3\/10[\s\S]*שאלה ראשונה/);

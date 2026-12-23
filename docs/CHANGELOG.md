@@ -3,6 +3,12 @@
 Formato: fecha · versión de caché (sw.js) · qué cambia · estado de validación.
 Estados: **validado en iPhone** · **probado en navegador** (Chromium, tamaño iPhone) · **sin probar**.
 
+## 2026-12-23 · v11 · Hoy
+- El norte: abrir y saber en 10 segundos qué hago hoy y si voy mejor. **Hoy** reúne ejercicios, dolor por zona con tendencia y un solo pendiente.
+- Barra: Hoy, Médico y Más (zonas, ajustes). Se quitó la pantalla Chequeo: el dolor se anota en Hoy, un valor por zona y por día.
+- Regla: lo que no ayude a saber qué hago hoy, si voy mejor o qué le digo al médico, no entra.
+- Probado en navegador (15 tests). Sin probar en iPhone.
+
 ## 2026-12-23 · v10 · Barra de abajo
 - Inicio, Chequeo y Médico en una barra fija; reemplaza los dos botones de Inicio. Probado en navegador (15 tests). Sin probar en iPhone.
 

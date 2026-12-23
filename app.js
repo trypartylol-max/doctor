@@ -1,4 +1,4 @@
-// Doctor · interfaz. Inicio (zonas), Chequeo, Para el médico, zona (lo demás cuelga de ella) y Ajustes.
+// Doctor · interfaz. Hoy, Para el médico, Más (zonas), zona (lo demás cuelga de ella) y Ajustes.
 (() => {
   DOC.VERSION = 'v1.0';
   const $ = (s, r = document) => r.querySelector(s);
@@ -25,7 +25,7 @@
     const h = location.hash.replace(/^#\/?/, '').split('/');
     if (h[0] === 'caso' && DOC.caseById(h[1])) return { view: 'caso', id: h[1], tab: TABS.some(t => t[0] === h[2]) ? h[2] : 'diario' };
     if (h[0] === 'ajustes') return { view: 'ajustes' };
-    if ((h[0] === 'chequeo' || h[0] === 'medico') && DOC.data.cases.length) return { view: h[0] };
+    if ((h[0] === 'mas' || h[0] === 'medico') && DOC.data.cases.length) return { view: h[0] };
     return { view: 'inicio' };
   };
 
@@ -49,17 +49,19 @@
   };
 
   // ---------- inicio ----------
+  const avisos = cases => `${DOC.isIOS && !installed() ? `<div class="install"><b>Instálala antes de usarla:</b> Compartir → Añadir a pantalla de inicio, y ábrela desde el ícono. Lo que guardes aquí en Safari no pasa a la app instalada.</div>` : ''}
+      ${cases.length && !DOC.lock.enabled() ? `<a class="install" href="#/ajustes">Ponle un PIN para cifrar tus datos en este teléfono →</a>` : ''}
+      ${cases.length && DOC.lock.enabled() && backupDue() != null ? `<a class="install" href="#/ajustes">${backupDue() < 0 ? 'Todavía no tienes una copia de seguridad.' : `Tu última copia es de hace ${backupDue()} días.`} Guarda una ahora →</a>` : ''}`;
+  // Sin zonas es la bienvenida; con zonas es «Más».
   function viewInicio() {
     const cases = DOC.data.cases.slice().sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
     return `
-    <header class="top"><h1>Doctor</h1><a class="iconbtn" href="#/ajustes" aria-label="Ajustes">⚙︎</a></header>
+    <header class="top"><h1>${cases.length ? 'Más' : 'Doctor'}</h1><a class="iconbtn" href="#/ajustes" aria-label="Ajustes">⚙︎</a></header>
     <main class="wrap">
-      ${DOC.isIOS && !installed() ? `<div class="install"><b>Instálala antes de usarla:</b> Compartir → Añadir a pantalla de inicio, y ábrela desde el ícono. Lo que guardes aquí en Safari no pasa a la app instalada.</div>` : ''}
-      ${cases.length && !DOC.lock.enabled() ? `<a class="install" href="#/ajustes">Ponle un PIN para cifrar tus datos en este teléfono →</a>` : ''}
-      ${cases.length && DOC.lock.enabled() && backupDue() != null ? `<a class="install" href="#/ajustes">${backupDue() < 0 ? 'Todavía no tienes una copia de seguridad.' : `Tu última copia es de hace ${backupDue()} días.`} Guarda una ahora →</a>` : ''}
+      ${cases.length ? '' : avisos(cases)}
       ${cases.length ? DOC.ui.zonas(cases) : `
       <div class="empty"><h2>Tu caso, ordenado</h2>
-        <ol><li>Crea una zona por cada cosa que te duela.</li><li>Haz un chequeo un par de veces por semana.</li><li>Lleva el resumen y las preguntas a tu médico.</li></ol><p>¿Tienes una copia? <a href="#/ajustes">Impórtala en Ajustes</a>.</p></div>`}
+        <ol><li>Crea una zona por cada cosa que te duela.</li><li>Anota cuánto duele un par de veces por semana.</li><li>Lleva el resumen y las preguntas a tu médico.</li></ol><p>¿Tienes una copia? <a href="#/ajustes">Impórtala en Ajustes</a>.</p></div>`}
       ${cases.length ? '<details class="card"><summary>Agregar zona</summary>' : ''}<section class="new" id="newCase">
         ${cases.length ? '' : '<h2>Primera zona</h2>'}
         <div class="lbl">Zona</div>
@@ -139,7 +141,7 @@
   function viewCaso(c, tab) {
     const al = (c.q && c.q.alarma) || [];
     return `
-    <header class="top"><a class="iconbtn" href="#/${tab === 'diario' ? '' : 'caso/' + c.id}" aria-label="Volver">‹</a><h1 class="t">${esc(c.title)}</h1><span></span></header>
+    <header class="top"><a class="iconbtn" href="#/${tab === 'diario' ? 'mas' : 'caso/' + c.id}" aria-label="Volver">‹</a><h1 class="t">${esc(c.title)}</h1><span></span></header>
     ${al.length ? `<div class="alarm" role="alert"><b>Señales de alarma:</b> ${esc(al.join('; '))}. Esto no debe esperar a la app: consulta pronto con un médico, o ve a urgencias si es fuerte, repentino o va a más.</div>` : ''}
     <main class="wrap" id="tab" data-tab="${tab}">${tab === 'diario' ? '' : `<h2 class="sub">${TABS.find(t => t[0] === tab)[1]}</h2>`}${({ historia: tabHistoria, medir: tabMedir, diario: tabDiario, archivos: tabArchivos, consultar: tabConsultar })[tab](c)}</main>`;
   }
@@ -258,7 +260,7 @@
     const scrollKey = location.hash;
     if (r.view === 'caso') app().innerHTML = viewCaso(DOC.caseById(r.id), r.tab);
     else if (r.view === 'ajustes') app().innerHTML = viewAjustes();
-    else if (r.view === 'chequeo') app().innerHTML = DOC.ui.chequeo(DOC.data.cases);
+    else if (r.view === 'inicio' && DOC.data.cases.length) app().innerHTML = DOC.ui.hoy(DOC.data.cases, avisos(DOC.data.cases));
     else if (r.view === 'medico') app().innerHTML = DOC.ui.medico(DOC.data.cases, medLang());
     else if (r.view === 'lock') app().innerHTML = viewLock();
     else app().innerHTML = viewInicio();
@@ -317,7 +319,7 @@
   document.addEventListener('click', async e => {
     const t = e.target.closest('button, a');
     if (!t || t.closest('#measure')) return;
-    const c = cur();
+    const c = (t.dataset.case && DOC.caseById(t.dataset.case)) || cur();
 
     if (t.dataset.ncRegion != null || t.dataset.ncSide != null) {
       const k = t.dataset.ncRegion != null ? 'region' : 'side';
@@ -341,9 +343,7 @@
       return;
     }
     if (t.dataset.pain != null) {
-      const on = t.getAttribute('aria-pressed') !== 'true';
-      $$('[data-pain]', t.parentNode).forEach(b => b.setAttribute('aria-pressed', on && b === t));
-      $('[data-act=chksave]').disabled = !$('[data-pain][aria-pressed=true]'); return;
+      DOC.setPain(c, +t.dataset.pain); touch(c); DOC.save(); DOC.render(); return;
     }
     if (t.dataset.lang) { DOC.data.settings = Object.assign(DOC.data.settings || {}, { medLang: t.dataset.lang }); DOC.save(); DOC.render(); return; }
     if (t.dataset.meas) { DOC.measure.open(c.id, t.dataset.meas, t.dataset.side); return; }
@@ -378,13 +378,8 @@
       if (!confirm(`¿Borrar «${c.title}» con todo lo que tiene? No se puede deshacer.`)) return;
       for (const f of c.files || []) await DOC.blobs.del(f.id).catch(() => {});
       DOC.data.cases = DOC.data.cases.filter(x => x !== c); DOC.save(); location.hash = '#/';
-    } else if (act === 'chksave') {
-      const note = $('#chkNote').value.trim(), date = new Date().toISOString();
-      $$('[data-chk]').forEach(b => {
-        const on = $('[aria-pressed=true]', b), k = on && DOC.caseById(b.dataset.chk);
-        if (k) { (k.diary = k.diary || []).push({ id: DOC.uid(), date, pain: +on.dataset.pain, note }); touch(k); }
-      });
-      DOC.save(); location.hash = '#/'; DOC.toast('Chequeo guardado');
+    } else if (act === 'pasohecho') {
+      c.brief.pasoHecho = true; touch(c); DOC.save(); DOC.render(); DOC.toast('Listo');
     } else if (act === 'medcopy' || act === 'medshare') {
       const txt = DOC.medicoText(DOC.data.cases, medLang());
       if (act === 'medshare' && navigator.share) { try { await navigator.share({ text: txt }); } catch {} return; }

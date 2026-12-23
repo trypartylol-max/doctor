@@ -1,18 +1,19 @@
-// Doctor · vistas simples: Inicio (zonas), Chequeo y Para el médico.
+// Doctor · vistas simples: Hoy, Para el médico y la lista de zonas (en Más).
+// El norte: abrir y saber en 10 segundos qué hago hoy y si voy mejor.
 // c.brief = { sabe, paso, es, he, preg: { es: [], he: [] } } es lo que ya se concluyó del caso; c.misPreg son las preguntas propias.
 (() => {
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const ui = DOC.ui, avg = a => a.reduce((s, x) => s + x, 0) / a.length;
   const top = t => `<header class="top"><h1>${t}</h1></header>`;
-  // Barra fija de abajo: las tres pantallas principales. Una zona cuenta como parte de Inicio.
+  // Barra fija de abajo: Hoy, Médico y Más (zonas y ajustes).
   const ic = d => `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-  const BAR = [['', 'Inicio', '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>'], ['chequeo', 'Chequeo', '<circle cx="12" cy="12" r="8.5"/><path d="M8.5 12.2l2.4 2.4 4.6-5"/>'], ['medico', 'Médico', '<path d="M6 3.5h9l3.5 3.5v13.5h-12.500z"/><path d="M9.500 11.500h6M9.500 15.500h6"/>']];
-  ui.bar = view => `<nav class="bar" aria-label="Principal">${BAR.map(([k, n, d]) => `<a href="#/${k}"${(k || 'inicio') === (view === 'caso' ? 'inicio' : view) ? ' aria-current="page"' : ''}>${ic(d)}<span>${n}</span></a>`).join('')}</nav>`;
+  const BAR = [['', 'Hoy', '<circle cx="12" cy="12" r="8.5"/><path d="M8.5 12.2l2.4 2.4 4.6-5"/>'], ['medico', 'Médico', '<path d="M6 3.5h9l3.5 3.5v13.5H6z"/><path d="M9.5 11.5h6M9.5 15.5h6"/>'], ['mas', 'Más', '<path d="M5 7h14M5 12h14M5 17h14"/>']];
+  ui.bar = view => `<nav class="bar" aria-label="Principal">${BAR.map(([k, n, d]) => `<a href="#/${k}"${(k || 'inicio') === (view === 'caso' || view === 'ajustes' ? 'mas' : view) ? ' aria-current="page"' : ''}>${ic(d)}<span>${n}</span></a>`).join('')}</nav>`;
 
   // Tendencia del dolor en los últimos 30 días: compara el principio con el final. 1 punto o más de cambio cuenta.
   DOC.trend = c => {
     const d = (c.diary || []).filter(x => Date.now() - Date.parse(x.date) < 30 * 864e5).sort((a, b) => a.date.localeCompare(b.date)).map(x => x.pain);
-    if (d.length < 2) return { k: 'nada', txt: d.length ? 'Primer chequeo hecho' : 'Sin chequeos' };
+    if (d.length < 2) return { k: 'nada', txt: d.length ? 'Primer registro' : 'Sin registros' };
     const n = d.length >= 4 ? 2 : 1, dif = avg(d.slice(-n)) - avg(d.slice(0, n));
     return dif <= -1 ? { k: 'mejor', txt: 'Mejor' } : dif >= 1 ? { k: 'peor', txt: 'Peor' } : { k: 'igual', txt: 'Igual' };
   };
@@ -23,10 +24,26 @@
       return `<li><a class="case" href="#/caso/${c.id}"><div><b>${esc(c.title)}</b><span class="est ${al ? 'peor' : t.k}">${al ? 'Señal de alarma' : t.txt}</span></div>${paso(c) ? `<small>${esc(paso(c))}</small>` : ''}</a></li>`;
     }).join('')}</ul>`;
 
-  ui.chequeo = cases => `${top('Chequeo')}<main class="wrap"><p class="hint">¿Cuánto duele hoy? 0 es nada, 10 lo peor. Puedes dejar zonas sin responder.</p>
-    ${cases.map(c => `<section class="card" data-chk="${c.id}"><h3>${esc(c.title)}</h3><div class="nums" role="group" aria-label="Dolor en ${esc(c.title)}">${Array.from({ length: 11 }, (_, n) => `<button type="button" data-pain="${n}" aria-pressed="false">${n}</button>`).join('')}</div></section>`).join('')}
-    <input id="chkNote" placeholder="¿Pasó algo? (opcional)">
-    <button class="primary big" data-act="chksave" disabled>Guardar</button></main>`;
+  const hoyDe = c => (c.diary || []).filter(x => DOC.dayKey(new Date(x.date)) === DOC.dayKey()).slice(-1)[0];
+  // Un valor por zona y por día: tocar otro número lo cambia; tocar el mismo lo borra.
+  DOC.setPain = (c, n) => {
+    const h = hoyDe(c); c.diary = c.diary || [];
+    if (h && h.pain === n) c.diary = c.diary.filter(x => x !== h);
+    else if (h) h.pain = n;
+    else c.diary.push({ id: DOC.uid(), date: new Date().toISOString(), pain: n, note: '' });
+  };
+  ui.hoy = (cases, avisos) => {
+    const planes = cases.filter(c => c.plan && c.plan.items.length), pend = cases.find(c => c.brief && c.brief.paso && !c.brief.pasoHecho);
+    const tot = planes.flatMap(c => c.plan.items).length, ok = planes.reduce((s, c) => s + c.plan.items.filter(i => DOC.plan.done(c).includes(i.id)).length, 0);
+    return `${top('Hoy')}<main class="wrap">
+      ${planes.length ? `<section class="card"><h3>Ejercicios <small>${ok === tot ? 'listo por hoy' : `${ok} de ${tot}`}</small></h3><ul class="pl hoy">${planes.map(c => c.plan.items.map(it => { const on = DOC.plan.done(c).includes(it.id); return `<li><button type="button" class="pchk${on ? ' on' : ''}" data-plandone="${it.id}" data-case="${c.id}" aria-pressed="${on}"><span class="box" aria-hidden="true">${on ? '✓' : ''}</span><b>${esc(it.name || 'Ejercicio sin nombre')}</b></button></li>`; }).join('')).join('')}</ul>
+        ${planes.map(c => `<a class="como" href="#/caso/${c.id}">Cómo se hacen${planes.length > 1 ? ': ' + esc(c.title) : ''} ›</a>`).join('')}</section>` : ''}
+      <section class="card"><h3>¿Cómo voy?</h3><ul class="cases voy">${cases.map(c => { const h = hoyDe(c), t = DOC.trend(c), al = ((c.q && c.q.alarma) || []).length;
+        return `<li><details><summary><b>${esc(c.title)}</b><span class="est ${al ? 'peor' : t.k}">${al ? 'Señal de alarma' : [h ? h.pain + '/10' : '', t.k === 'nada' ? '' : t.txt].filter(Boolean).join(' · ') || '¿Duele?'}</span></summary>
+          <div class="nums" role="group" aria-label="Dolor hoy en ${esc(c.title)}, de 0 a 10">${Array.from({ length: 11 }, (_, n) => `<button type="button" data-pain="${n}" data-case="${c.id}" aria-pressed="${!!h && h.pain === n}">${n}</button>`).join('')}</div></details></li>`; }).join('')}</ul></section>
+      ${pend ? `<section class="card"><h3>Pendiente</h3><p class="pend">${esc(pend.brief.paso)}</p><button data-act="pasohecho" data-case="${pend.id}">Ya está</button></section>` : ''}
+      ${avisos}</main>`;
+  };
 
   ui.brief = c => {
     const b = c.brief;
