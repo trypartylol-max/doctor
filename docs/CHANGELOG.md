@@ -3,6 +3,13 @@
 Formato: fecha · versión de caché (sw.js) · qué cambia · estado de validación.
 Estados: **validado en iPhone** · **probado en navegador** (Chromium, tamaño iPhone) · **sin probar**.
 
+## 2026-12-23 · v9 · App simplificada y hoja para el médico
+- Sin pestañas. **Inicio**: zonas con tendencia (mejor, igual, peor) y próximo paso. **Chequeo**: un toque por zona. **Zona**: qué se sabe, próximo paso, plan y evolución; lo demás en una lista.
+- **Para el médico**: resumen y preguntas de todas las zonas, en hebreo o español, con preguntas propias, Copiar y Compartir. La respuesta más nueva de Claude reemplaza al resumen inicial.
+- Datos nuevos y opcionales por caso: `brief` y `misPreg`. Las copias anteriores se siguen importando.
+- Un solo aviso a la vez en Inicio (primero el PIN, después la copia).
+- Probado en navegador (15 tests). Sin probar en iPhone.
+
 ## 2026-12-23 · v8 · Conclusiones ordenadas, plan diario, pruebas sin cámara, evolución, Face ID y aviso de copia
 - **Conclusiones de Claude** (Consultar): la consulta pide la respuesta final con títulos fijos (A a E) y la app la separa: qué puede estar afectado, alternativas a la cirugía, plan, resumen para el médico (con Copiar y Compartir; el hebreo se alinea a la derecha) y qué volver a medir.
 - **Plan de ejercicios** (Diario): la respuesta trae un bloque PLAN … FIN PLAN; al guardarla pasa a ser el plan (pregunta antes de reemplazar uno existente). Lista para marcar cada día, semana con días completos o parciales, cumplimiento de los últimos 14 días, edición a mano y «Usar su plan» en respuestas viejas. Plan y cumplimiento van en la consulta.

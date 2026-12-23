@@ -21,6 +21,10 @@ Con la app **instalada** (Safari → Compartir → Añadir a pantalla de inicio)
 - [ ] Consultar → pegar la respuesta final de Claude: aparecen las partes A a E y el plan pasa a Diario. «Compartir» del resumen para el médico abre el menú del iPhone.
 - [ ] Diario → marcar ejercicios del día; ver el gráfico de evolución después de varias entradas.
 
+## 0e. Lo nuevo de la v9
+- [ ] Hacer chequeo: un toque por zona, Guardar, y vuelve a Inicio.
+- [ ] Para el médico: cambiar de idioma, escribir una pregunta propia y Compartir.
+
 ## 1. Caso y historia
 - [ ] Crear un caso de hombro y uno de rodilla. Completar la historia; cerrar la app y volver: todo sigue ahí.
 - [ ] Marcar una señal de alarma: aparece el aviso rojo. Desmarcarla.

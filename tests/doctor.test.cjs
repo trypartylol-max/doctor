@@ -45,12 +45,14 @@ async function createCase(page, region, side) {
   await page.click(`[data-nc-region="${region}"]`);
   await page.click(`[data-nc-side="${side}"]`);
   await page.click('[data-act=create]');
-  await page.waitForSelector('.tabs');
+  await page.waitForSelector('[data-tab]');
 }
 
 async function tab(page, name) {
-  await page.click(`.tabs a[href$="/${name}"]`);
-  await page.waitForSelector(`.tabs a[href$="/${name}"][aria-selected=true]`);
+  // Todo cuelga de la pantalla de la zona ('diario'): se vuelve a ella y se entra desde ahí.
+  await page.evaluate(() => { const p = location.hash.split('/'); location.hash = '#/caso/' + p[2]; });
+  await page.waitForSelector('[data-tab=diario]');
+  if (name !== 'diario') { await page.click(`.mas a[href$="/${name}"]`); await page.waitForSelector(`[data-tab=${name}]`); }
 }
 
 // Landmarks sintéticos: brazo derecho a "deg" grados de abducción; el izquierdo quieto abajo.
@@ -81,7 +83,7 @@ test('inicio vacío, crear caso y guardar la historia', async t => {
   await page.locator('[data-q="dMov"]').fill('6');
   await page.waitForTimeout(400);
   await shot(page, '2-historia');
-  await page.reload(); await page.waitForSelector('.tabs');
+  await page.reload(); await page.waitForSelector('[data-tab]');
   assert.equal(await page.getAttribute('[data-qc="inicio"][data-v="Caída o golpe"]', 'aria-pressed'), 'true');
   assert.equal(await page.inputValue('[data-q="inicioTxt"]'), 'Empezó después de entrenar');
   assert.equal(await page.inputValue('[data-q="dMov"]'), '6');
@@ -155,8 +157,12 @@ test('archivos en el teléfono, respuesta guardada y copia de seguridad', async 
   assert.match(await page.textContent('.files'), /resonancia-rodilla\.pdf/);
   await shot(page, '6-archivos');
   await tab(page, 'diario');
-  await page.locator('#dPain').fill('4'); await page.fill('#dNote', 'subí escaleras');
-  await page.click('[data-act=diary]');
+  const zona = await page.evaluate(() => location.hash);
+  await page.evaluate(() => { location.hash = '#/chequeo'; });
+  assert.equal(await page.isDisabled('[data-act=chksave]'), true);
+  await page.click('[data-pain="4"]'); await page.fill('#chkNote', 'subí escaleras');
+  await page.click('[data-act=chksave]'); await page.waitForSelector('.cases');
+  await page.evaluate(h => { location.hash = h; }, zona); await page.waitForSelector('.rows', { state: 'attached' });
   assert.match(await page.textContent('.rows'), /4\/10/);
   await tab(page, 'consultar');
   await page.fill('#cResp', 'Hipótesis de prueba. Plan: ejercicios 6 semanas.');
@@ -415,7 +421,7 @@ test('conclusiones de Claude y plan de ejercicios marcado cada día', async t =>
   const { page, errors } = await newPage(t);
   await createCase(page, 'rodilla', 'D');
   await tab(page, 'diario');
-  assert.match(await page.textContent('.plan'), /Armar el plan a mano/);
+  assert.match(await page.textContent('.plan'), /Armar un plan/);
   await tab(page, 'consultar');
   await page.fill('#cResp', RESPUESTA);
   await page.click('[data-act=saveresp]');
@@ -503,7 +509,7 @@ test('evolución: gráficos de dolor y de rango en el tiempo', async t => {
   const { page, errors } = await newPage(t);
   await createCase(page, 'rodilla', 'D');
   await tab(page, 'diario');
-  assert.match(await page.textContent('.card:has(h3:text("Evolución"))'), /Cuando anotes el dolor/);
+  assert.equal(await page.locator('.card:has(h3:text("Evolución"))').count(), 0);
   await page.evaluate(() => {
     const c = DOC.data.cases[0], d = n => new Date(Date.now() - n * 864e5).toISOString();
     c.diary = [[13, 6], [10, 6], [8, 5], [5, 4], [3, 3], [1, 3]].map(([n, p], i) => ({ id: 'd' + i, date: d(n), pain: p, note: '' }));
@@ -524,6 +530,8 @@ test('aviso de copia de seguridad: nunca, al día y vencida', async t => {
   const { page, errors } = await newPage(t);
   await createCase(page, 'hombro', 'D');
   await page.goto(base + '?test=1#/'); await page.waitForSelector('.cases');
+  assert.ok(!/Todavía no tienes una copia/.test(await page.textContent('#app'))); // primero el PIN: un aviso a la vez
+  await page.evaluate(async () => { await DOC.lock.enable('123456'); DOC.render(); });
   assert.match(await page.textContent('#app'), /Todavía no tienes una copia de seguridad/);
   await page.goto(base + '?test=1#/ajustes'); await page.waitForSelector('[data-act=export]');
   assert.match(await page.textContent('#app'), /Todavía no hiciste ninguna copia/);
@@ -578,5 +586,30 @@ test('Face ID (passkey con PRF): activar, abrir, cambiar PIN y quitar', async t 
   assert.equal(await page.locator('[data-act=biounlock]').count(), 0);
   await page.fill('#pinIn', '246802'); await page.click('#unlockF [type=submit]');
   await page.waitForSelector('[data-act=pinoff]');
+  assert.deepEqual(errors, []);
+});
+
+test('inicio simple, tendencia y hoja para el médico en hebreo y español', async t => {
+  const { page, errors } = await newPage(t);
+  await createCase(page, 'rodilla', 'D');
+  await page.evaluate(() => {
+    const c = DOC.data.cases[0], d = n => new Date(Date.now() - n * 864e5).toISOString();
+    c.diary = [[20, 6], [1, 3]].map(([n, p], i) => ({ id: 'd' + i, date: d(n), pain: p, note: '' }));
+    c.brief = { sabe: 'Lo que se sabe.', paso: 'Pedir turno.', es: 'Resumen de prueba.', he: 'סיכום לבדיקה.', heName: 'ברך ימין', preg: { es: ['¿Pregunta uno?'], he: ['שאלה ראשונה?'] } };
+    DOC.save(); location.hash = '#/';
+  });
+  await page.waitForSelector('.cases');
+  assert.match(await page.textContent('.case'), /Rodilla derecha\s*Mejor\s*Pedir turno/);
+  await page.click('a[href="#/medico"]');
+  assert.equal(await page.getAttribute('.med > div', 'dir'), 'rtl');
+  assert.match(await page.textContent('.med'), /ברך ימין[\s\S]*סיכום לבדיקה[\s\S]*3\/10[\s\S]*שאלה ראשונה/);
+  await page.click('.med summary'); await page.fill('[data-mispreg]', '¿Puedo entrenar?\n'); await page.click('[data-lang=es]');
+  await page.waitForFunction(() => /Resumen de prueba/.test(document.querySelector('.med').textContent));
+  const txt = await page.evaluate(() => DOC.medicoText(DOC.data.cases, 'es'));
+  assert.match(txt, /Resumen de prueba[\s\S]*1\. ¿Pregunta uno\?\n2\. ¿Puedo entrenar\?/);
+  // Una respuesta nueva de Claude reemplaza al resumen inicial
+  await page.evaluate(r => { DOC.data.cases[0].consults = [{ id: 'r', date: new Date().toISOString(), text: r }]; }, RESPUESTA);
+  assert.match(await page.evaluate(() => DOC.medicoText(DOC.data.cases, 'he')), /כאב בברך ימין מאז אוגוסט/);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(errors, []);
 });

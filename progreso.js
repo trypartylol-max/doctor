@@ -60,7 +60,7 @@
       out.push(`<div class="evob"><h4>${esc(T.name)}</h4>${lineChart({ series: [{ pts: b, color: C.mute }, { pts: a, color: C.ok }], yMin, yMax, ticks: [yMin, mid, yMax], ref: T.ref, unit: '°', label: T.name + ' en el tiempo' })}
         <p class="legend"><span style="--c:${C.ok}">${DOC.SIDES[inj]}${c.side ? ' (lesión)' : ''}</span><span style="--c:${C.mute}">${DOC.SIDES[oth]}</span></p>${note ? `<p class="mute">${note}</p>` : ''}</div>`);
     }
-    return `<section class="card"><h3>Evolución</h3>${out.length ? out.join('') : '<p class="mute">Cuando anotes el dolor o te midas con la cámara, aquí vas a ver cómo cambia con las semanas.</p>'}</section>`;
+    return out.length ? `<section class="card"><h3>Evolución</h3>${out.join('')}</section>` : '';
   };
 
   // ---------- plan de ejercicios ----------
@@ -99,9 +99,7 @@
   const WD = ['D', 'L', 'M', 'X', 'J', 'V', 'S'];
   ui.plan = c => {
     const p = c.plan;
-    if (!p || !p.items.length) return `<section class="card plan"><h3>Plan de ejercicios</h3>
-      <p class="hint">Cuando Claude te dé el plan, guarda su respuesta en <b>Consultar</b> y aparece aquí para marcarlo cada día. También puedes armarlo a mano.</p>
-      <button data-act="planadd">Armar el plan a mano</button></section>`;
+    if (!p || !p.items.length) return '<p class="plan"><button class="ghost" data-act="planadd">Armar un plan de ejercicios a mano</button></p>';
     const done = DOC.plan.done(c), n = p.items.filter(i => done.includes(i.id)).length;
     const week = Array.from({ length: 7 }, (_, i) => {
       const d = new Date(Date.now() - (6 - i) * DAY), x = DOC.plan.done(c, dayKey(d));
@@ -151,7 +149,7 @@
     const part = (key, open, extra = '') => k[key] ? `<details class="sec-${key}"${open ? ' open' : ''}><summary>${SECS.find(x => x[0] === key)[1]}</summary><div class="prose">${prose(k[key])}</div>${extra}</details>` : '';
     return `<section class="card concl"><h3>Lo que concluyó Claude <small>${day(last.date)}</small></h3>
       ${part('A', true)}${part('B')}
-      ${k.C ? `<details><summary>Plan de ejercicios</summary><div class="prose">${prose(k.C)}</div>${c.plan ? '<p class="mute">Para marcarlo cada día: pestaña Diario.</p>' : ''}</details>` : ''}
+      ${k.C ? `<details><summary>Plan de ejercicios</summary><div class="prose">${prose(k.C)}</div>${c.plan ? '<p class="mute">Para marcarlo cada día: en la pantalla de la zona.</p>' : ''}</details>` : ''}
       ${part('D', false, '<div class="row"><button data-act="copyresumen">Copiar</button><button data-act="shareresumen">Compartir</button></div>')}
       ${part('E')}
       <p class="mute">Es una opinión con tus datos, no un diagnóstico: confírmala con tu médico.</p></section>`;
