@@ -119,8 +119,8 @@
   function wakeOff() { try { wake && wake.release(); } catch {} wake = null; }
 
   // ---------- dibujo ----------
-  function drawPose(g, lm, w, h, test, side, mirror) {
-    g.clearRect(0, 0, w, h);
+  function drawPose(g, lm, w, h, test, side, mirror, keep) {
+    if (!keep) g.clearRect(0, 0, w, h);
     if (!lm) return;
     g.save();
     if (mirror) { g.translate(w, 0); g.scale(-1, 1); }
@@ -161,7 +161,7 @@
   function open(caseId, testKey, side) {
     const test = DOC.TESTS[testKey], c = DOC.caseById(caseId);
     if (!test || !c) return;
-    S = { caseId, testKey, test, side, facing: 'user', stream: null, running: false, tracker: null, snap: null, snapMax: -1, phase: 'intro', result: null };
+    S = { caseId, testKey, test, side, facing: 'user', stream: null, running: false, tracker: null, snap: null, snapCan: null, snapMax: -1, snapT: -1, phase: 'intro', result: null };
     const el = root();
     el.hidden = false; document.body.classList.add('noscroll');
     el.innerHTML = `
@@ -170,6 +170,7 @@
         <p class="mview">📷 ${esc(test.view)}</p>
         <ol>${test.how.map(x => `<li>${esc(x)}</li>`).join('')}</ol>
         <p class="hint">Al volver a la posición inicial, la prueba termina sola. También puedes tocar <b>Terminar</b>.</p>
+        <p class="hint">Sube el volumen${DOC.isIOS ? ' y quita el modo silencio' : ''}: los pitidos te avisan cuándo marcó.</p>
         <div class="row"><label class="chk"><input type="checkbox" id="mBack"> Usar la cámara trasera</label><label class="chk"><input type="checkbox" id="mVoz" ${(DOC.data.settings || {}).voz === false ? '' : 'checked'}> Voz</label></div>
         <button class="primary big" data-m="start">Empezar</button>
         <p class="status" id="mStatus" role="status"></p>
@@ -244,20 +245,20 @@
     $('#mMax').textContent = isFinite(r.max) ? `máx ${round(r.max)}°` : '';
     if (!r.visible) $('#mMsg').textContent = 'No te veo bien: aléjate o ajusta el teléfono.';
     else if (r.mark) { beep(1175, 180, 0.3); speak(String(r.mark.a)); $('#mMsg').textContent = `Marcado en ${r.mark.a}°`; renderMarks(); }
-    if (r.visible && isFinite(r.max) && round(r.max) > S.snapMax && r.max >= S.test.min) { S.snapMax = round(r.max); snapshot(lm, w, h); }
+    // Captura del máximo: solo cerca del máximo y como mucho 4 por segundo (en iPhone, crear lienzos en cada cuadro agota la memoria).
+    if (r.visible && isFinite(r.max) && round(r.max) > S.snapMax && r.max >= S.test.min && r.angle >= r.max - 2 && t - S.snapT >= 0.25) { S.snapMax = round(r.max); S.snapT = t; snapshot(lm, w, h); }
     if (r.done) stop(true);
   }
 
   function snapshot(lm, w, h) {
     try {
-      const k = Math.min(1, 540 / Math.max(w, h)), c = document.createElement('canvas');
-      c.width = round(w * k); c.height = round(h * k);
+      const k = Math.min(1, 540 / Math.max(w, h)), c = S.snapCan || (S.snapCan = document.createElement('canvas'));
+      const cw = round(w * k), ch = round(h * k);
+      if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
       const g = c.getContext('2d'), v = $('#mVid');
-      if (v && v.videoWidth) { g.save(); if (S.mirror) { g.translate(c.width, 0); g.scale(-1, 1); } g.drawImage(v, 0, 0, c.width, c.height); g.restore(); }
-      else { g.fillStyle = '#0b0f14'; g.fillRect(0, 0, c.width, c.height); }
-      const o = document.createElement('canvas'); o.width = w; o.height = h;
-      drawPose(o.getContext('2d'), lm, w, h, S.test, S.side, S.mirror);
-      g.drawImage(o, 0, 0, c.width, c.height);
+      if (v && v.videoWidth) { g.save(); if (S.mirror) { g.translate(cw, 0); g.scale(-1, 1); } g.drawImage(v, 0, 0, cw, ch); g.restore(); }
+      else { g.fillStyle = '#0b0f14'; g.fillRect(0, 0, cw, ch); }
+      drawPose(g, lm, cw, ch, S.test, S.side, S.mirror, true);
       g.fillStyle = 'rgba(11,15,20,.75)'; g.fillRect(0, 0, c.width, 34);
       g.fillStyle = '#e8eef6'; g.font = '600 18px Inter, system-ui, sans-serif';
       g.fillText(`${S.test.short} ${DOC.SIDES[S.side]}: ${round(S.tracker.s[S.side].max)}°`, 10, 23);
@@ -358,6 +359,13 @@
     else if (a === 'pain') { const m = S.tracker && S.phase === 'rec' && S.tracker.manualMark(); if (m) { beep(1175, 180, 0.3); $('#mMsg').textContent = `Marcado en ${m.a}°`; renderMarks(); } }
     else if (a === 'save') save();
     else if (a === 'again') { const { caseId, testKey, side } = S; S.running = false; stopCamera(); open(caseId, testKey, side); }
+  });
+
+  // Si la app pasa a segundo plano (llamada, bloqueo, otra app), el iPhone corta la cámara:
+  // se termina la prueba con lo medido hasta ahí para no quedar colgada.
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden || !S || !S.running) return;
+    if (S.phase === 'rec') stop(false); else close();
   });
 
   DOC.measure = { open, frame: (...a) => frame(...a), stop, get session() { return S; }, chart };

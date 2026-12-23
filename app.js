@@ -9,6 +9,9 @@
   const app = () => $('#app');
   const TABS = [['historia', 'Historia'], ['medir', 'Medir'], ['diario', 'Diario'], ['archivos', 'Archivos'], ['consultar', 'Consultar']];
 
+  DOC.isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const installed = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+
   DOC.toast = msg => {
     const t = $('#toast'); t.textContent = msg; t.hidden = false;
     clearTimeout(DOC._tt); DOC._tt = setTimeout(() => { t.hidden = true; }, 2600);
@@ -49,6 +52,7 @@
     return `
     <header class="top"><h1>Doctor</h1><a class="iconbtn" href="#/ajustes" aria-label="Ajustes">⚙︎</a></header>
     <main class="wrap">
+      ${DOC.isIOS && !installed() ? `<div class="install"><b>Instálala antes de usarla:</b> Compartir → Añadir a pantalla de inicio, y ábrela desde el ícono. Lo que guardes aquí en Safari no pasa a la app instalada.</div>` : ''}
       ${cases.length ? `<ul class="cases">${cases.map(c => {
         const R = DOC.REGIONS[c.region], al = (c.q && c.q.alarma || []).length, ms = medSummary(c);
         return `<li><a class="case" href="#/caso/${c.id}"><div><b>${esc(c.title)}</b>${al ? '<span class="badge red">alarma</span>' : ''}</div>
@@ -189,7 +193,36 @@
     DOC._lastHash = scrollKey;
     $$('img[data-thumb]').forEach(async img => { const b = await DOC.blobs.get(img.dataset.thumb).catch(() => null); if (b) { const u = URL.createObjectURL(b); urls.push(u); img.src = u; } });
     if (r.view === 'ajustes') offlineStatus();
+    // Los archivos para Compartir se preparan al entrar en Consultar (ver shareFiles).
+    ready.files = null; ready.key = ''; ready.backup = null;
+    if (r.view === 'caso' && r.tab === 'consultar') { const k = r.id + location.hash; ready.key = k; filesOf(DOC.caseById(r.id)).then(f => { if (ready.key === k) ready.files = f; }); }
   };
+
+  // En iPhone el menú Compartir solo se abre justo después de un toque: si antes hay que leer
+  // archivos o armar la copia, Safari lo bloquea (NotAllowedError). Por eso los archivos se
+  // preparan antes y, si aun así lo bloquea, el botón queda listo para un segundo toque.
+  const ready = { files: null, key: '', backup: null };
+  async function filesOf(c) {
+    const out = [];
+    for (const f of (c && c.files) || []) { const b = await DOC.blobs.get(f.id).catch(() => null); if (b) out.push(new File([b], f.name, { type: f.type })); }
+    return out;
+  }
+  function download(file) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+  // Devuelve 'ok' | 'cancel' | 'retry' | 'download' | 'error'.
+  async function shareFiles(files, title, downloaded) {
+    if (navigator.canShare && navigator.canShare({ files })) {
+      try { await navigator.share({ files, title }); return 'ok'; }
+      catch (err) {
+        if (err && err.name === 'AbortError') return 'cancel';
+        if (err && err.name === 'NotAllowedError') { DOC.toast('Listo: toca otra vez para compartir.'); return 'retry'; }
+        DOC.toast('No se pudo compartir'); return 'error';
+      }
+    }
+    files.forEach(download); DOC.toast(downloaded); return 'download';
+  }
   window.addEventListener('hashchange', DOC.render);
 
   function offlineStatus() {
@@ -258,22 +291,23 @@
       try { await navigator.clipboard.writeText(txt); DOC.toast('Consulta copiada'); }
       catch { const p = $('#pkg'); p.closest('details').open = true; const r = document.createRange(); r.selectNodeContents(p); const s = getSelection(); s.removeAllRanges(); s.addRange(r); DOC.toast('Selecciona y copia el texto'); }
     } else if (act === 'share') {
-      const files = [];
-      for (const f of c.files || []) { const b = await DOC.blobs.get(f.id).catch(() => null); if (b) files.push(new File([b], f.name, { type: f.type })); }
-      if (navigator.canShare && navigator.canShare({ files })) {
-        try { await navigator.share({ files, title: c.title }); } catch (err) { if (err.name !== 'AbortError') DOC.toast('No se pudo compartir'); }
-      } else {
-        files.forEach(f => { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); });
-        DOC.toast('Archivos descargados');
-      }
+      let files = ready.files;
+      if (!files) { files = await filesOf(c); ready.files = files; }
+      await shareFiles(files, c.title, files.length === 1 ? 'Archivo descargado' : 'Archivos descargados');
     } else if (act === 'saveresp') {
       const v = $('#cResp').value.trim(); if (!v) return;
       (c.consults = c.consults || []).push({ id: DOC.uid(), date: new Date().toISOString(), text: v });
       touch(c); DOC.save(); DOC.render(); DOC.toast('Respuesta guardada');
     } else if (act === 'export') {
-      const blob = await DOC.exportAll(), name = `doctor-copia-${new Date().toISOString().slice(0, 10)}.json`, file = new File([blob], name, { type: 'application/json' });
-      if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch {} }
-      else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); }
+      if (!ready.backup) {
+        t.disabled = true; t.textContent = 'Preparando…';
+        try { ready.backup = new File([await DOC.exportAll()], `doctor-copia-${new Date().toISOString().slice(0, 10)}.json`, { type: 'application/json' }); }
+        catch { DOC.toast('No pude armar la copia'); }
+        t.disabled = false; t.textContent = 'Exportar copia';
+        if (!ready.backup) return;
+      }
+      const res = await shareFiles([ready.backup], 'Copia de Doctor', 'Copia descargada');
+      if (res === 'retry') t.textContent = 'Guardar la copia (lista)'; else ready.backup = null;
     } else if (act === 'wipe') {
       if (confirm('¿Borrar TODOS los casos, mediciones y archivos de este teléfono?') && confirm('Última confirmación: no se puede deshacer.')) { await DOC.wipe(); location.hash = '#/'; DOC.render(); }
     }
@@ -282,11 +316,17 @@
   async function openFile(c, id) {
     const f = c.files.find(x => x.id === id), b = await DOC.blobs.get(id).catch(() => null);
     if (!f || !b) { DOC.toast('No encuentro el archivo'); return; }
-    const u = URL.createObjectURL(b); urls.push(u);
-    if (f.type.startsWith('image/')) {
-      const v = $('#viewer'); v.innerHTML = `<button class="iconbtn close" data-close aria-label="Cerrar">✕</button><img src="${u}" alt="${esc(f.name)}">`; v.hidden = false;
-      v.onclick = () => { v.hidden = true; v.innerHTML = ''; };
-    } else window.open(u, '_blank');
+    // Se ve dentro de la app: en la app instalada de iPhone, abrir otra ventana deja al usuario sin forma de volver.
+    const u = URL.createObjectURL(b), file = new File([b], f.name, { type: f.type }), img = f.type.startsWith('image/');
+    urls.push(u);
+    const v = $('#viewer');
+    v.innerHTML = `<div class="vbar"><button class="sm" data-vshare>Compartir o guardar</button><button class="iconbtn" data-vclose aria-label="Cerrar">✕</button></div>
+      ${img ? `<img src="${u}" alt="${esc(f.name)}">` : `<iframe src="${u}" title="${esc(f.name)}"></iframe>${DOC.isIOS ? '<p class="vnote">El iPhone muestra aquí solo la primera página. Para verlo entero: Compartir o guardar → Guardar en Archivos.</p>' : ''}`}`;
+    v.hidden = false; document.body.classList.add('noscroll');
+    v.onclick = e => {
+      if (e.target.closest('[data-vshare]')) { shareFiles([file], f.name, 'Archivo descargado'); return; }
+      if (e.target.closest('[data-vclose]') || e.target === v || e.target.tagName === 'IMG') { v.hidden = true; v.innerHTML = ''; v.onclick = null; document.body.classList.remove('noscroll'); }
+    };
   }
 
   document.addEventListener('input', e => {

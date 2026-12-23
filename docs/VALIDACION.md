@@ -6,6 +6,10 @@ Con la app **instalada** (Safari → Compartir → Añadir a pantalla de inicio)
 - [ ] Ajustes → Instalar dice «✓ Lista para usar sin conexión».
 - [ ] Modo silencio desactivado y volumen alto.
 
+## 0b. Copia inicial
+- [ ] Desde la app instalada (no desde Safari): Ajustes → Importar copia → doctor-copia-inicial.json. Aparecen los casos de la copia.
+- [ ] En un caso con PDFs → Archivos. Tocar uno: se ve dentro de la app; ✕ vuelve. Compartir o guardar abre el menú del iPhone.
+
 ## 1. Caso y historia
 - [ ] Crear un caso de hombro y uno de rodilla. Completar la historia; cerrar la app y volver: todo sigue ahí.
 - [ ] Marcar una señal de alarma: aparece el aviso rojo. Desmarcarla.
@@ -25,4 +29,5 @@ Con la app **instalada** (Safari → Compartir → Añadir a pantalla de inicio)
 - [ ] Pegar la respuesta de Claude y guardarla: aparece en el caso y en «Ver el texto que se copia».
 
 ## 4. Copia de seguridad
-- [ ] Ajustes → Exportar copia: se guarda el .json en Archivos.
+- [ ] Ajustes → Exportar copia: abre el menú Compartir (si dice «toca otra vez», el segundo toque lo abre). Guardar en Archivos.
+- [ ] Durante una medición, bloquear el teléfono y volver: muestra el resultado con lo medido.

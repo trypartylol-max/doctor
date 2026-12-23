@@ -28,8 +28,8 @@ before(async () => {
 });
 after(async () => { await browser.close(); server.close(); });
 
-async function newPage(t) {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, serviceWorkers: 'block', locale: 'es-ES' });
+async function newPage(t, opts = {}) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, serviceWorkers: 'block', locale: 'es-ES', acceptDownloads: true, ...opts });
   t.after(() => ctx.close());
   const page = await ctx.newPage();
   const errors = [];
@@ -211,4 +211,77 @@ test('el detector de pose carga desde la app (sin internet)', async t => {
   }));
   assert.equal(ok, true);
   assert.deepEqual(errors.filter(e => !/WebGL|GL_|gpu/i.test(e)), []);
+});
+
+test('ver archivos dentro de la app, guardado robusto y exportar copia', async t => {
+  const { page, errors } = await newPage(t);
+  await createCase(page, 'rodilla', 'D');
+  await tab(page, 'archivos');
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+  await page.setInputFiles('#fileIn', [
+    { name: 'informe.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%prueba\n') },
+    { name: 'papel.png', mimeType: 'image/png', buffer: png }
+  ]);
+  await page.waitForFunction(() => document.querySelectorAll('.files li').length === 2);
+  // Se guardan los bytes, no el File; y un Blob guardado con el formato viejo se sigue leyendo.
+  const st = await page.evaluate(async () => {
+    const id = DOC.data.cases[0].files[0].id;
+    const raw = await new Promise(ok => { const r = indexedDB.open('doctor', 1); r.onsuccess = () => { const q = r.result.transaction('files').objectStore('files').get(id); q.onsuccess = () => ok(q.result); }; });
+    await new Promise(ok => { const r = indexedDB.open('doctor', 1); r.onsuccess = () => { const tx = r.result.transaction('files', 'readwrite'); tx.objectStore('files').put(new Blob(['viejo'], { type: 'text/plain' }), 'viejo'); tx.oncomplete = ok; }; });
+    const old = await DOC.blobs.get('viejo');
+    return { buf: raw.buf instanceof ArrayBuffer, type: !!raw.type, old: old && old.size };
+  });
+  assert.deepEqual(st, { buf: true, type: true, old: 5 });
+  // PDF: se abre dentro de la app, con botón para compartir y para cerrar
+  await page.click('.files li:has-text("informe.pdf") [data-open]');
+  await page.waitForSelector('#viewer:not([hidden]) iframe');
+  assert.equal(await page.locator('#viewer [data-vshare]').count(), 1);
+  await shot(page, '10-visor-pdf');
+  await page.click('#viewer [data-vclose]');
+  await page.waitForSelector('#viewer', { state: 'hidden' });
+  // Foto: se abre y se cierra tocándola
+  await page.click('.files li:has-text("papel.png") [data-open]');
+  await page.waitForSelector('#viewer:not([hidden]) img');
+  await page.click('#viewer img');
+  await page.waitForSelector('#viewer', { state: 'hidden' });
+  // Compartir archivos en Consultar (en Chromium de escritorio: se descargan)
+  await tab(page, 'consultar');
+  const [d1] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=share]')]);
+  assert.match(d1.suggestedFilename(), /informe\.pdf|papel\.png/);
+  // Exportar copia desde Ajustes
+  await page.goto(base + '?test=1#/ajustes'); await page.waitForSelector('[data-act=export]');
+  const [d2] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=export]')]);
+  assert.match(d2.suggestedFilename(), /^doctor-copia-\d{4}-\d\d-\d\d\.json$/);
+  const j = JSON.parse(fs.readFileSync(await d2.path(), 'utf8'));
+  assert.equal(Object.keys(j.files).length, 2);
+  assert.equal(await page.textContent('[data-act=export]'), 'Exportar copia');
+  // Importar un archivo que no es copia: mensaje claro, en español
+  await page.setInputFiles('#impIn', [{ name: 'otra.json', mimeType: 'application/json', buffer: Buffer.from('no es json') }]);
+  await page.waitForFunction(() => /no es una copia de Doctor/.test(document.querySelector('#toast').textContent));
+  assert.equal(await page.evaluate(() => DOC.data.cases.length), 1);
+  assert.deepEqual(errors, []);
+});
+
+test('si la app pasa a segundo plano durante la medición, termina con lo medido', async t => {
+  const { page, errors } = await newPage(t);
+  await createCase(page, 'hombro', 'D');
+  await tab(page, 'medir');
+  await page.click('[data-meas="hombro_abd"][data-side="D"]');
+  await page.click('[data-m=start]');
+  await page.waitForSelector('#measure .mlive:not([hidden])');
+  const plan = []; for (let i = 0; i < 90; i++) plan.push(10 + 110 * i / 90);
+  await page.evaluate(({ frames }) => { frames.forEach((lm, i) => DOC.measure.frame(i / 30, lm, 720, 720)); }, { frames: plan.map(d => armPose(d)) });
+  await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); });
+  await page.waitForSelector('#measure .mres:not([hidden])');
+  const big = +(await page.textContent('.bigang')).replace('°', '');
+  assert.ok(big >= 112 && big <= 120, 'máximo ' + big);
+  assert.equal(await page.locator('#measure .snap').count(), 1);
+  assert.deepEqual(errors, []);
+});
+
+test('en Safari del iPhone sin instalar, avisa que hay que instalarla', async t => {
+  const { page, errors } = await newPage(t, { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1' });
+  assert.match(await page.textContent('.install'), /Añadir a pantalla de inicio/);
+  await shot(page, '11-aviso-instalar');
+  assert.deepEqual(errors, []);
 });

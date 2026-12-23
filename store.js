@@ -41,9 +41,14 @@
       t.onabort = () => ko(t.error);
     }));
   }
+  // Se guardan los bytes (ArrayBuffer), no el File/Blob: en iPhone un File guardado tal cual
+  // puede dejar de leerse después ("WebKitBlobResource error"). get() acepta también el formato viejo.
   DOC.blobs = {
-    put: (id, blob) => tx('readwrite', s => s.put(blob, id)),
-    get: id => tx('readonly', s => s.get(id)),
+    put: async (id, blob) => {
+      const rec = { type: blob.type || 'application/octet-stream', buf: await blob.arrayBuffer() };
+      return tx('readwrite', s => s.put(rec, id));
+    },
+    get: id => tx('readonly', s => s.get(id)).then(v => v && v.buf ? new Blob([v.buf], { type: v.type }) : v),
     del: id => tx('readwrite', s => s.delete(id))
   };
 
@@ -58,11 +63,15 @@
     return new Blob([JSON.stringify({ app: 'doctor', exported: new Date().toISOString(), data: DOC.data, files })], { type: 'application/json' });
   };
   DOC.importAll = async file => {
-    const j = JSON.parse(await file.text());
-    if (j.app !== 'doctor' || !j.data || !Array.isArray(j.data.cases)) throw new Error('Este archivo no es una copia de Doctor.');
+    let j = null;
+    try { j = JSON.parse(await file.text()); } catch {}
+    if (!j || j.app !== 'doctor' || !j.data || !Array.isArray(j.data.cases)) throw new Error('Este archivo no es una copia de Doctor.');
+    const old = DOC.data.cases.flatMap(c => (c.files || []).map(f => f.id));
     for (const [id, url] of Object.entries(j.files || {})) await DOC.blobs.put(id, await (await fetch(url)).blob());
     DOC.data = j.data;
     DOC.save();
+    // Los archivos de antes que no vienen en la copia ya no tienen caso: se borran.
+    for (const id of old) if (!(j.files || {})[id]) await DOC.blobs.del(id).catch(() => {});
   };
   DOC.wipe = async () => {
     for (const c of DOC.data.cases) for (const f of c.files || []) await DOC.blobs.del(f.id).catch(() => {});
