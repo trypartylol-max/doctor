@@ -3,6 +3,10 @@
 Formato: fecha · versión de caché (sw.js) · qué cambia · estado de validación.
 Estados: **validado en iPhone** · **probado en navegador** (Chromium, tamaño iPhone) · **sin probar**.
 
+## 2026-12-23 · v7 · Textos de ejemplo genéricos
+- Los ejemplos de Ajustes e Historia ya no describen un trabajo concreto. El historial del repo se reescribió sin datos personales.
+- Probado en navegador (9 tests).
+
 ## 2026-12-23 · v6 · Cifrado con PIN
 - **Bloqueo con PIN** (Ajustes): cifra con AES-GCM de 256 bits los datos, cada archivo y las copias de seguridad. La clave se guarda envuelta con el PIN (PBKDF2-SHA-256, 600.000 vueltas); sin el PIN no se puede leer nada.
 - Pide el PIN al abrir la app y después de 5 minutos fuera de pantalla. Botones: Bloquear ahora, Cambiar PIN (solo vuelve a envolver la clave), Quitar el PIN.
