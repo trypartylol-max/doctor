@@ -285,3 +285,99 @@ test('en Safari del iPhone sin instalar, avisa que hay que instalarla', async t 
   await shot(page, '11-aviso-instalar');
   assert.deepEqual(errors, []);
 });
+
+async function pinDialog(page, a, b) {
+  await page.waitForSelector('#pin:not([hidden]) form');
+  await page.fill('#pin input[name=a]', a);
+  if (b != null) await page.fill('#pin input[name=b]', b);
+  await page.click('#pin [type=submit]');
+}
+const rawStore = page => page.evaluate(async () => {
+  const ls = localStorage.getItem('doctor-v1');
+  const recs = await new Promise(ok => { const r = indexedDB.open('doctor', 1); r.onsuccess = () => { const q = r.result.transaction('files').objectStore('files').getAll(); q.onsuccess = () => ok(q.result); }; });
+  return { ls, lock: !!localStorage.getItem('doctor-lock'), recs: recs.map(x => ({ enc: !!x.enc, buf: !!x.buf, txt: x.buf ? new TextDecoder().decode(x.buf) : new TextDecoder().decode(x.ct) })) };
+});
+
+test('PIN: cifra datos, archivos y copia; bloquea, cambia, se olvida y se quita', async t => {
+  const { page, errors } = await newPage(t);
+  await createCase(page, 'rodilla', 'D');
+  await page.fill('[data-q="dijeron"]', 'texto-secreto-del-medico');
+  await tab(page, 'archivos');
+  await page.setInputFiles('#fileIn', [{ name: 'informe.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%contenido-secreto\n') }]);
+  await page.waitForSelector('.files li');
+  // Activar
+  await page.goto(base + '?test=1#/ajustes'); await page.waitForSelector('[data-act=pinon]');
+  await page.click('[data-act=pinon]');
+  await pinDialog(page, '123', '123');
+  assert.match(await page.textContent('#pin .status'), /Mínimo 6/);
+  await page.fill('#pin input[name=a]', '246810'); await page.fill('#pin input[name=b]', '246811'); await page.click('#pin [type=submit]');
+  assert.match(await page.textContent('#pin .status'), /No coinciden/);
+  await page.fill('#pin input[name=b]', '246810'); await page.click('#pin [type=submit]');
+  await page.waitForSelector('[data-act=locknow]');
+  await page.evaluate(() => DOC.flush());
+  let raw = await rawStore(page);
+  assert.equal(raw.lock, true);
+  assert.ok(JSON.parse(raw.ls).enc && !/secreto|Rodilla/.test(raw.ls), 'datos cifrados');
+  assert.deepEqual(raw.recs.map(r => [r.enc, r.buf]), [[true, false]]);
+  assert.ok(!raw.recs[0].txt.includes('contenido-secreto'), 'archivo cifrado');
+  await shot(page, '12-ajustes-pin');
+  // La copia va cifrada
+  const [d] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=export]')]);
+  const backup = fs.readFileSync(await d.path(), 'utf8');
+  assert.ok(JSON.parse(backup).enc && !/secreto|Rodilla|PDF/.test(backup), 'copia cifrada');
+  // Al volver a abrir: pide el PIN
+  await page.reload(); await page.waitForSelector('#unlockF');
+  assert.equal(await page.locator('.cases').count(), 0);
+  await shot(page, '13-bloqueo');
+  await page.fill('#pinIn', '000000'); await page.click('#unlockF [type=submit]');
+  await page.waitForFunction(() => /incorrecto/.test(document.querySelector('#pinErr')?.textContent));
+  await page.fill('#pinIn', '246810'); await page.click('#unlockF [type=submit]');
+  await page.waitForSelector('[data-act=locknow]'); // vuelve a donde estaba (Ajustes)
+  assert.equal(await page.evaluate(() => DOC.data.cases[0].q.dijeron), 'texto-secreto-del-medico');
+  // Los archivos se leen descifrados
+  assert.equal(await page.evaluate(async () => (await DOC.blobs.get(DOC.data.cases[0].files[0].id)).size), 28);
+  // Cambiar el PIN
+  await page.goto(base + '?test=1#/ajustes'); await page.waitForSelector('[data-act=pinchange]');
+  await page.click('[data-act=pinchange]');
+  await pinDialog(page, '999999');
+  await page.waitForFunction(() => /incorrecto/.test(document.querySelector('#pin .status')?.textContent));
+  await page.fill('#pin input[name=a]', '246810'); await page.click('#pin [type=submit]');
+  await page.waitForSelector('#pin input[name=b]');
+  await page.fill('#pin input[name=a]', 'nuevo-pin-7'); await page.fill('#pin input[name=b]', 'nuevo-pin-7'); await page.click('#pin [type=submit]');
+  await page.waitForFunction(() => /PIN cambiado/.test(document.querySelector('#toast').textContent));
+  // Bloquear ahora → abre con el PIN nuevo, no con el viejo
+  await page.click('[data-act=locknow]'); await page.waitForSelector('#unlockF');
+  await page.fill('#pinIn', '246810'); await page.click('#unlockF [type=submit]');
+  await page.waitForFunction(() => /incorrecto/.test(document.querySelector('#pinErr')?.textContent));
+  await page.fill('#pinIn', 'nuevo-pin-7'); await page.click('#unlockF [type=submit]');
+  await page.waitForSelector('[data-act=pinoff]');
+  // Olvidé el PIN → borrar todo
+  await page.click('[data-act=locknow]'); await page.waitForSelector('#unlockF');
+  await page.click('details.card summary'); await page.click('[data-act=reset]');
+  await page.waitForSelector('.empty');
+  raw = await rawStore(page);
+  assert.deepEqual([raw.ls, raw.lock, raw.recs.length], [null, false, 0]);
+  // Importar la copia cifrada en un teléfono sin PIN: pide el PIN de la copia y se queda con él
+  await page.goto(base + '?test=1#/ajustes'); await page.waitForSelector('#impIn');
+  await page.setInputFiles('#impIn', [{ name: 'copia.json', mimeType: 'application/json', buffer: Buffer.from(backup) }]);
+  await pinDialog(page, '111111');
+  await page.waitForFunction(() => /incorrecto/.test(document.querySelector('#pin .status')?.textContent));
+  await page.fill('#pin input[name=a]', '246810'); await page.click('#pin [type=submit]');
+  await page.waitForSelector('.cases');
+  assert.equal(await page.evaluate(() => DOC.lock.enabled()), true);
+  await page.evaluate(() => DOC.flush());
+  raw = await rawStore(page);
+  assert.ok(JSON.parse(raw.ls).enc && raw.recs.every(r => r.enc), 'lo importado queda cifrado');
+  assert.match(await page.textContent('.cases'), /Rodilla derecha/);
+  // Quitar el PIN: todo vuelve a estar sin cifrar y se sigue leyendo
+  await page.goto(base + '?test=1#/ajustes'); await page.waitForSelector('[data-act=pinoff]');
+  await page.click('[data-act=pinoff]');
+  await pinDialog(page, '246810');
+  await page.waitForSelector('[data-act=pinon]');
+  raw = await rawStore(page);
+  assert.equal(raw.lock, false);
+  assert.match(raw.ls, /texto-secreto-del-medico/);
+  assert.deepEqual(raw.recs.map(r => [r.enc, r.buf, r.txt.includes('contenido-secreto')]), [[false, true, true]]);
+  await page.reload(); await page.waitForSelector('[data-act=pinon]');
+  assert.deepEqual(errors, []);
+});

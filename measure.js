@@ -368,5 +368,5 @@
     if (S.phase === 'rec') stop(false); else close();
   });
 
-  DOC.measure = { open, frame: (...a) => frame(...a), stop, get session() { return S; }, chart };
+  DOC.measure = { open, close, frame: (...a) => frame(...a), stop, get session() { return S; }, chart };
 })();

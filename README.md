@@ -9,6 +9,7 @@ App: **https://doctor.dafhq.com** (GitHub Pages con dominio propio).
 ## Qué hace (v1)
 - **Casos por lesión** (hombro, rodilla u otra zona; lado derecho o izquierdo), cada uno con su historial.
 - **Historia guiada:** cómo empezó, desde cuándo, dónde duele, dolor 0–10, síntomas, qué se ha hecho, qué dijeron los médicos, cirugía propuesta, objetivo y **señales de alarma** (si marcas alguna, la app avisa que vayas al médico).
+- **Bloqueo con PIN** (opcional): cifra en el teléfono los datos, los archivos y las copias (AES-GCM; clave envuelta con el PIN).
 - **Medir con cámara** (MediaPipe Pose, todo en el teléfono): abducción y flexión de hombro, flexión de rodilla y sentadilla. Muestra el ángulo en vivo; si te quedas quieto ~1,3 s en un ángulo, pita y lo marca (o tocas **Duele aquí**). Compara lado sano y lesionado y guarda una captura en el máximo.
 - **Diario de dolor** (una entrada al día).
 - **Archivos:** PDF e imágenes de informes, guardados en el teléfono (IndexedDB).

@@ -3,6 +3,15 @@
 Formato: fecha · versión de caché (sw.js) · qué cambia · estado de validación.
 Estados: **validado en iPhone** · **probado en navegador** (Chromium, tamaño iPhone) · **sin probar**.
 
+## 2026-12-23 · v6 · Cifrado con PIN
+- **Bloqueo con PIN** (Ajustes): cifra con AES-GCM de 256 bits los datos, cada archivo y las copias de seguridad. La clave se guarda envuelta con el PIN (PBKDF2-SHA-256, 600.000 vueltas); sin el PIN no se puede leer nada.
+- Pide el PIN al abrir la app y después de 5 minutos fuera de pantalla. Botones: Bloquear ahora, Cambiar PIN (solo vuelve a envolver la clave), Quitar el PIN.
+- **Copias cifradas**: se abren con el PIN que había al hacerlas. Si se importa una copia cifrada en un teléfono sin PIN, se queda con ese PIN. Las copias sin cifrar se siguen importando.
+- «Olvidé el PIN»: borra todo y deja empezar de cero.
+- Activar y quitar el PIN son a prueba de cortes: primero se guarda el candado y luego se cifra (o se descifra todo y el candado se borra al final).
+- Repo público sin datos personales: frases de prueba genéricas, sin nombre.
+- Probado en navegador (Chromium 390×844, 9 tests) y con la copia inicial real: cifrar 10 archivos tarda ~0,1 s; la copia exportada no tiene texto legible. Sin probar en iPhone.
+
 ## 2026-12-23 · v5 · Estabilidad para iPhone (antes de las primeras pruebas)
 - **Compartir y Exportar copia**: los archivos se preparan antes del toque. Safari bloquea el menú Compartir si antes hay que leer archivos; si aun así lo bloquea, el botón queda listo para un segundo toque (antes, Exportar podía no hacer nada).
 - **Ver PDF dentro de la app**, con botones Compartir o guardar y ✕. Antes se abría en otra ventana, que en la app instalada no tiene forma de volver. En iPhone el visor muestra solo la primera página; para verlo entero: Compartir o guardar → Guardar en Archivos.

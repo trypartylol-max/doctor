@@ -21,6 +21,7 @@
   const saveSoon = () => { clearTimeout(saveT); saveT = setTimeout(DOC.save, 300); };
 
   const route = () => {
+    if (DOC.lock.locked()) return { view: 'lock' };
     const h = location.hash.replace(/^#\/?/, '').split('/');
     if (h[0] === 'caso' && DOC.caseById(h[1])) return { view: 'caso', id: h[1], tab: TABS.some(t => t[0] === h[2]) ? h[2] : 'historia' };
     if (h[0] === 'ajustes') return { view: 'ajustes' };
@@ -53,6 +54,7 @@
     <header class="top"><h1>Doctor</h1><a class="iconbtn" href="#/ajustes" aria-label="Ajustes">⚙︎</a></header>
     <main class="wrap">
       ${DOC.isIOS && !installed() ? `<div class="install"><b>Instálala antes de usarla:</b> Compartir → Añadir a pantalla de inicio, y ábrela desde el ícono. Lo que guardes aquí en Safari no pasa a la app instalada.</div>` : ''}
+      ${cases.length && !DOC.lock.enabled() ? `<a class="install" href="#/ajustes">Ponle un PIN para cifrar tus datos en este teléfono →</a>` : ''}
       ${cases.length ? `<ul class="cases">${cases.map(c => {
         const R = DOC.REGIONS[c.region], al = (c.q && c.q.alarma || []).length, ms = medSummary(c);
         return `<li><a class="case" href="#/caso/${c.id}"><div><b>${esc(c.title)}</b>${al ? '<span class="badge red">alarma</span>' : ''}</div>
@@ -69,9 +71,71 @@
         <div class="chips">${Object.entries(DOC.SIDES).map(([k, s]) => `<button type="button" class="chip" data-nc-side="${k}" aria-pressed="false">${s[0].toUpperCase() + s.slice(1)}</button>`).join('')}<button type="button" class="chip" data-nc-side="" aria-pressed="false">No aplica</button></div>
         <button class="primary" data-act="create" disabled>Crear caso</button>
       </section>
-      <p class="disc">${DOC.DISCLAIMER} Tus datos se guardan solo en este teléfono.</p>
+      <p class="disc">${DOC.DISCLAIMER} Tus datos se guardan solo en este teléfono${DOC.lock.enabled() ? ', cifrados' : ''}: la página no guarda nada.</p>
     </main>`;
   }
+
+  // ---------- bloqueo ----------
+  function viewLock() {
+    return `<header class="top"><h1>Doctor</h1></header>
+    <main class="wrap">
+      <form class="card" id="unlockF" autocomplete="off"><h3>Escribe tu PIN</h3>
+        <input type="password" id="pinIn" inputmode="numeric" autocomplete="off" enterkeyhint="go" aria-label="PIN">
+        <p class="status" id="pinErr" role="alert"></p>
+        <button class="primary" type="submit">Abrir</button></form>
+      <details class="card"><summary>Olvidé el PIN</summary>
+        <p class="hint">Sin el PIN no hay forma de leer los datos: están cifrados. Puedes borrar todo y empezar de cero, y después importar una copia si tienes una (pide el PIN que tenía la app cuando se hizo).</p>
+        <button class="danger" data-act="reset">Borrar todo y empezar de cero</button></details>
+      <p class="disc">Tus datos están cifrados en este teléfono.</p>
+    </main>`;
+  }
+
+  // Pide un PIN en un cuadro propio (no el prompt del navegador, que lo muestra en claro).
+  DOC.askPin = ({ title, hint = '', twice = false, error = '' }) => new Promise(done => {
+    const p = $('#pin');
+    p.innerHTML = `<form class="card pinbox" autocomplete="off"><h3>${esc(title)}</h3>${hint ? `<p class="hint">${hint}</p>` : ''}
+      <input type="password" name="a" inputmode="numeric" autocomplete="off" placeholder="PIN" aria-label="PIN">
+      ${twice ? '<input type="password" name="b" inputmode="numeric" autocomplete="off" placeholder="Repite el PIN" aria-label="Repite el PIN">' : ''}
+      <p class="status" role="alert">${esc(error)}</p>
+      <div class="row"><button type="button" data-pincancel>Cancelar</button><button class="primary" type="submit">Aceptar</button></div></form>`;
+    p.hidden = false;
+    const f = p.querySelector('form'), st = f.querySelector('.status');
+    const end = v => { p.hidden = true; p.innerHTML = ''; done(v); };
+    f.querySelector('[data-pincancel]').onclick = () => end(null);
+    f.onsubmit = e => {
+      e.preventDefault();
+      const a = f.a.value, b = twice ? f.b.value : a;
+      if (!a) return;
+      if (twice && a.length < 6) { st.textContent = 'Mínimo 6 caracteres.'; return; }
+      if (a !== b) { st.textContent = 'No coinciden.'; return; }
+      end(a);
+    };
+    setTimeout(() => f.a.focus(), 30);
+  });
+  async function askCurrent() {
+    let error = '';
+    for (;;) {
+      const pin = await DOC.askPin({ title: 'Tu PIN actual', error });
+      if (pin == null) return null;
+      if (await DOC.lock.check(pin)) return pin;
+      error = 'PIN incorrecto.';
+    }
+  }
+  async function lockNow() {
+    const v = $('#viewer'); v.hidden = true; v.innerHTML = '';
+    if (DOC.measure.session) DOC.measure.close();
+    document.body.classList.remove('noscroll');
+    await DOC.lock.lockNow();
+    DOC.render();
+  }
+  // Se bloquea sola si la app estuvo más de 5 minutos fuera de pantalla (y siempre al abrirla).
+  const AUTOLOCK = 5 * 60e3;
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    if (hiddenAt && DOC.lock.enabled() && !DOC.lock.locked() && Date.now() - hiddenAt > AUTOLOCK) lockNow();
+  });
+  DOC.lockNow = lockNow;
 
   // ---------- caso ----------
   function viewCaso(c, tab) {
@@ -172,7 +236,13 @@
         ${pf('trabajo', 'Trabajo o actividad diaria', 'Ej: oficina, de pie todo el día, cargo peso')}${pf('deporte', 'Deporte o entrenamiento', 'Qué, cuántas veces por semana')}
         ${pf('otras', 'Otras condiciones o medicación', 'Lo que un médico debería saber')}</section>
       <section class="card"><h3>Medición</h3><label class="chk"><input type="checkbox" data-s="voz" ${s.voz === false ? '' : 'checked'}> Decir en voz alta los ángulos marcados</label></section>
-      <section class="card"><h3>Copia de seguridad</h3><p class="hint">Todo vive en este teléfono. Guarda una copia de vez en cuando (incluye los archivos).</p>
+      <section class="card"><h3>Bloqueo con PIN</h3>${DOC.lock.enabled()
+        ? `<p class="hint">Activado: los datos, los archivos y las copias están cifrados. Se pide el PIN al abrir la app y después de 5 minutos fuera.</p>
+          <div class="row"><button data-act="locknow">Bloquear ahora</button><button data-act="pinchange">Cambiar PIN</button></div>
+          <button class="ghost sm" data-act="pinoff">Quitar el PIN</button>`
+        : `<p class="hint">Cifra los datos y archivos guardados en este teléfono, y las copias. Se pide al abrir la app y después de 5 minutos fuera. Si olvidas el PIN, no hay forma de recuperar los datos.</p>
+          <button class="primary" data-act="pinon">Activar PIN</button>`}</section>
+      <section class="card"><h3>Copia de seguridad</h3><p class="hint">Todo vive en este teléfono. Guarda una copia de vez en cuando (incluye los archivos). ${DOC.lock.enabled() ? 'La copia va cifrada: se abre con el PIN que tengas al hacerla.' : '<b>La copia no va cifrada</b>: activa el PIN para cifrarla.'}</p>
         <div class="row"><button data-act="export">Exportar copia</button><label class="btn">Importar copia<input type="file" id="impIn" accept="application/json,.json"></label></div></section>
       <section class="card"><h3>Instalar</h3><p class="hint">En Safari: Compartir → Añadir a pantalla de inicio. Así funciona sin conexión y a pantalla completa.</p><p class="mute" id="offline"></p></section>
       <button class="danger" data-act="wipe">Borrar todos los datos</button>
@@ -188,6 +258,7 @@
     const scrollKey = location.hash;
     if (r.view === 'caso') app().innerHTML = viewCaso(DOC.caseById(r.id), r.tab);
     else if (r.view === 'ajustes') app().innerHTML = viewAjustes();
+    else if (r.view === 'lock') app().innerHTML = viewLock();
     else app().innerHTML = viewInicio();
     if (DOC._lastHash !== scrollKey) window.scrollTo(0, 0);
     DOC._lastHash = scrollKey;
@@ -308,8 +379,26 @@
       }
       const res = await shareFiles([ready.backup], 'Copia de Doctor', 'Copia descargada');
       if (res === 'retry') t.textContent = 'Guardar la copia (lista)'; else ready.backup = null;
-    } else if (act === 'wipe') {
-      if (confirm('¿Borrar TODOS los casos, mediciones y archivos de este teléfono?') && confirm('Última confirmación: no se puede deshacer.')) { await DOC.wipe(); location.hash = '#/'; DOC.render(); }
+    } else if (act === 'wipe' || act === 'reset') {
+      if (confirm('¿Borrar TODOS los casos, mediciones, archivos y el PIN de este teléfono?') && confirm('Última confirmación: no se puede deshacer.')) { await DOC.lock.reset(); location.hash = '#/'; DOC.render(); }
+    } else if (act === 'pinon') {
+      const pin = await DOC.askPin({ title: 'Elige un PIN', hint: 'Mínimo 6 caracteres. <b>Si lo olvidas, no hay forma de recuperar los datos.</b>', twice: true });
+      if (!pin) return;
+      t.disabled = true; t.textContent = 'Cifrando…';
+      try { await DOC.lock.enable(pin); DOC.toast('PIN activado: todo cifrado'); } catch { DOC.toast('No pude activar el PIN'); }
+      DOC.render();
+    } else if (act === 'pinchange') {
+      if (!await askCurrent()) return;
+      const pin = await DOC.askPin({ title: 'PIN nuevo', hint: 'Mínimo 6 caracteres. Las copias viejas se siguen abriendo con el PIN anterior.', twice: true });
+      if (!pin) return;
+      await DOC.lock.change(pin); DOC.toast('PIN cambiado');
+    } else if (act === 'pinoff') {
+      if (!confirm('¿Quitar el PIN? Los datos quedarán sin cifrar en este teléfono.')) return;
+      if (!await askCurrent()) return;
+      t.disabled = true; t.textContent = 'Descifrando…';
+      await DOC.lock.disable(); DOC.render(); DOC.toast('PIN quitado');
+    } else if (act === 'locknow') {
+      await lockNow();
     }
   });
 
@@ -343,6 +432,17 @@
     } else if (t.id === 'dPain') t.nextElementSibling.textContent = t.value;
   });
 
+  document.addEventListener('submit', async e => {
+    if (e.target.id !== 'unlockF') return;
+    e.preventDefault();
+    const inp = $('#pinIn'), err = $('#pinErr'), btn = e.target.querySelector('[type=submit]');
+    if (!inp.value) return;
+    btn.disabled = true; err.textContent = 'Abriendo…';
+    const ok = await DOC.lock.unlock(inp.value).catch(() => false);
+    if (ok) { DOC.render(); return; }
+    btn.disabled = false; err.textContent = 'PIN incorrecto.'; inp.value = ''; inp.focus();
+  });
+
   document.addEventListener('change', async e => {
     const t = e.target, c = cur();
     if (t.dataset.s) { DOC.data.settings = Object.assign(DOC.data.settings || {}, { [t.dataset.s]: t.checked }); DOC.save(); }
@@ -356,7 +456,8 @@
     }
     if (t.id === 'impIn' && t.files[0]) {
       if (!confirm('Importar reemplaza todos los datos actuales por los de la copia. ¿Seguir?')) { t.value = ''; return; }
-      try { await DOC.importAll(t.files[0]); DOC.toast('Copia importada'); location.hash = '#/'; DOC.render(); }
+      const ask = wrong => DOC.askPin({ title: 'PIN de la copia', hint: 'Esta copia está cifrada: escribe el PIN que tenía la app cuando se hizo.', error: wrong ? 'PIN incorrecto.' : '' });
+      try { await DOC.importAll(t.files[0], ask); DOC.toast('Copia importada'); location.hash = '#/'; DOC.render(); }
       catch (err) { DOC.toast(err.message || 'No pude importar la copia'); }
       t.value = '';
     }

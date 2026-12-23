@@ -10,6 +10,11 @@ Con la app **instalada** (Safari → Compartir → Añadir a pantalla de inicio)
 - [ ] Desde la app instalada (no desde Safari): Ajustes → Importar copia → doctor-copia-inicial.json. Aparecen los casos de la copia.
 - [ ] En un caso con PDFs → Archivos. Tocar uno: se ve dentro de la app; ✕ vuelve. Compartir o guardar abre el menú del iPhone.
 
+## 0c. PIN
+- [ ] Ajustes → Activar PIN. Cerrar la app del todo y abrirla: pide el PIN. Un PIN equivocado dice «PIN incorrecto».
+- [ ] Salir de la app más de 5 minutos y volver: pide el PIN.
+- [ ] Exportar copia (cifrada) y borrar del iPhone la copia inicial sin cifrar (Archivos → doctor-copia-inicial.json).
+
 ## 1. Caso y historia
 - [ ] Crear un caso de hombro y uno de rodilla. Completar la historia; cerrar la app y volver: todo sigue ahí.
 - [ ] Marcar una señal de alarma: aparece el aviso rojo. Desmarcarla.
