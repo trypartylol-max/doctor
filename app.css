@@ -249,3 +249,4 @@ details.card .new{margin-top:12px;padding:0;border:0}
 .bar a[aria-current]{color:var(--ok)}
 .conbarra .wrap{padding-bottom:calc(var(--sab) + 90px)}
 .conbarra #toast{bottom:calc(var(--sab) + 72px)}
+.top h1{min-height:44px;display:flex;align-items:center}.top h1.t{display:block;line-height:44px}
