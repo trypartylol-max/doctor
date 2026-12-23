@@ -107,6 +107,15 @@
   }
 
   // ---------- bloqueo ----------
+  // Con la clave de datos ya abierta (por PIN o Face ID), lee los datos.
+  async function openWith(k) {
+    const d = readRaw();
+    let data = blank();
+    if (d && d.enc) data = JSON.parse(await decStr(d, k));
+    else if (d && Array.isArray(d.cases)) data = d; // se cortó a mitad de activar el PIN
+    key = k; DOC.data = data;
+    if (!(d && d.enc)) DOC.save();
+  }
   DOC.lock = {
     enabled: () => !!lockRec(),
     locked: () => !!lockRec() && !key,
@@ -115,12 +124,7 @@
     unlock: async pin => {
       const L = lockRec(); if (!L) return true;
       const k = await openKey(L, pin); if (!k) return false;
-      const d = readRaw();
-      let data = blank();
-      if (d && d.enc) data = JSON.parse(await decStr(d, k));
-      else if (d && Array.isArray(d.cases)) data = d; // se cortó a mitad de activar el PIN
-      key = k; DOC.data = data;
-      if (!(d && d.enc)) DOC.save();
+      await openWith(k);
       return true;
     },
     lockNow: async () => { await chain; key = null; DOC.data = blank(); },
@@ -135,8 +139,9 @@
     // Cambiar: solo se vuelve a envolver la misma clave con el PIN nuevo.
     change: async pin => {
       if (!key) throw new Error('bloqueada');
-      const salt = b64(rnd(16));
-      localStorage.setItem(LOCK, JSON.stringify({ v: 1, salt, iter: ITER, wrap: await wrap(key, await derive(pin, salt, ITER)) }));
+      const salt = b64(rnd(16)), L = lockRec();
+      Object.assign(L, { salt, iter: ITER, wrap: await wrap(key, await derive(pin, salt, ITER)) }); // Face ID se conserva
+      localStorage.setItem(LOCK, JSON.stringify(L));
     },
     // Quitar: primero se descifra todo; el candado se borra al final.
     disable: async () => {
@@ -154,6 +159,74 @@
     }
   };
 
+  // ---------- Face ID (passkey con PRF) ----------
+  // Una passkey del iPhone (Face ID) entrega un secreto (extensión PRF) que solo sale tras verificar la cara.
+  // De ese secreto sale otra llave que envuelve la misma clave de datos. El PIN sigue sirviendo.
+  const b64url = buf => b64(buf).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  async function bioKey(secret) {
+    const base = await S().importKey('raw', secret, 'HKDF', false, ['deriveKey']);
+    return S().deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: te.encode('doctor'), info: te.encode('desbloqueo') }, base, { name: AES, length: 256 }, false, ['wrapKey', 'unwrapKey']);
+  }
+  async function prfGet(id, salt) {
+    const a = await navigator.credentials.get({ publicKey: { challenge: rnd(32), allowCredentials: [{ type: 'public-key', id }], userVerification: 'required', timeout: 60000, extensions: { prf: { eval: { first: salt } } } } });
+    const r = a && a.getClientExtensionResults().prf;
+    if (!r || !r.results || !r.results.first) throw new Error('noprf');
+    return r.results.first;
+  }
+  async function saveBio(id, salt, secret) {
+    const L = lockRec(); if (!L || !key) throw new Error('bloqueada');
+    L.bio = { id: b64(id), salt: b64(salt), wrap: await wrap(key, await bioKey(secret)) };
+    delete L.bioPending;
+    localStorage.setItem(LOCK, JSON.stringify(L));
+  }
+  const setLock = f => { const L = lockRec(); if (L) { f(L); localStorage.setItem(LOCK, JSON.stringify(L)); } };
+  DOC.bio = {
+    supported: async () => {
+      if (!window.PublicKeyCredential || !navigator.credentials) return false;
+      try {
+        if (PublicKeyCredential.getClientCapabilities) { const cap = await PublicKeyCredential.getClientCapabilities(); if (cap['extension:prf'] === false) return false; }
+        return await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+      } catch { return false; }
+    },
+    enabled: () => !!(lockRec() || {}).bio,
+    pending: () => !!(lockRec() || {}).bioPending,
+    // 'ok' si quedó listo; 'pending' si Safari pide un segundo toque para leer el secreto.
+    enable: async () => {
+      if (!key) throw new Error('bloqueada');
+      const salt = rnd(32);
+      const cred = await navigator.credentials.create({ publicKey: {
+        rp: { name: 'Doctor' }, user: { id: rnd(16), name: 'Doctor', displayName: 'Doctor' }, challenge: rnd(32),
+        pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+        authenticatorSelection: { authenticatorAttachment: 'platform', residentKey: 'preferred', userVerification: 'required' },
+        timeout: 60000, extensions: { prf: { eval: { first: salt } } } } });
+      const r = cred.getClientExtensionResults().prf;
+      if (!r || r.enabled === false) throw new Error('noprf');
+      if (r.results && r.results.first) { await saveBio(cred.rawId, salt, r.results.first); return 'ok'; }
+      setLock(L => { L.bioPending = { id: b64(cred.rawId), salt: b64(salt) }; });
+      try { await DOC.bio.finish(); return 'ok'; }
+      catch (e) { if (e && e.message === 'noprf') { setLock(L => { delete L.bioPending; }); throw e; } return 'pending'; }
+    },
+    finish: async () => {
+      const L = lockRec(), p = L && L.bioPending; if (!p) return;
+      try { await saveBio(unb64(p.id), unb64(p.salt), await prfGet(unb64(p.id), unb64(p.salt))); }
+      catch (e) { if (e && e.message === 'noprf') setLock(L2 => { delete L2.bioPending; }); throw e; }
+    },
+    unlock: async () => {
+      const L = lockRec(); if (!L || !L.bio) return false;
+      const secret = await prfGet(unb64(L.bio.id), unb64(L.bio.salt));
+      let k = null;
+      try { k = await unwrap(L.bio.wrap, await bioKey(secret)); } catch { return false; }
+      await openWith(k);
+      return true;
+    },
+    disable: () => {
+      const L = lockRec(), id = L && L.bio && L.bio.id;
+      setLock(L2 => { delete L2.bio; delete L2.bioPending; });
+      // Avisa al iPhone que esa passkey ya no sirve (si lo permite), para que no quede en Contraseñas.
+      try { if (id && PublicKeyCredential.signalUnknownCredential) PublicKeyCredential.signalUnknownCredential({ rpId: location.hostname, credentialId: b64url(unb64(id)) }).catch(() => {}); } catch {}
+    }
+  };
+
   // ---------- copia de seguridad ----------
   const toB64 = blob => new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(blob); });
   // Con PIN, la copia va cifrada con la misma clave y lleva el candado: se abre con el PIN de ese momento.
@@ -165,7 +238,7 @@
     }
     const exported = new Date().toISOString(), L = lockRec();
     const body = L && key
-      ? { app: 'doctor', exported, lock: L, ...(await encStr(JSON.stringify({ data: DOC.data, files }), key)) }
+      ? { app: 'doctor', exported, lock: { v: L.v, salt: L.salt, iter: L.iter, wrap: L.wrap }, ...(await encStr(JSON.stringify({ data: DOC.data, files }), key)) }
       : { app: 'doctor', exported, data: DOC.data, files };
     return new Blob([JSON.stringify(body)], { type: 'application/json' });
   };
@@ -174,6 +247,7 @@
     let j = null;
     try { j = JSON.parse(await file.text()); } catch {}
     if (!j || j.app !== 'doctor') throw new Error('Este archivo no es una copia de Doctor.');
+    const exported = j.exported;
     if (j.enc) {
       const L = lockRec(), jl = j.lock;
       if (!jl || !jl.wrap) throw new Error('La copia está dañada.');
@@ -193,6 +267,7 @@
     const old = await DOC.blobs.keys().catch(() => []);
     for (const [id, url] of Object.entries(j.files || {})) await DOC.blobs.put(id, await (await fetch(url)).blob());
     DOC.data = j.data;
+    if (exported) DOC.data.lastBackup = exported; // esa copia existe: cuenta como la última
     DOC.save(); await chain;
     // Los archivos de antes que no vienen en la copia ya no tienen caso: se borran.
     for (const id of old) if (!(j.files || {})[id]) await DOC.blobs.del(id).catch(() => {});

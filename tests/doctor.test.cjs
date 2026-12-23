@@ -139,7 +139,8 @@ test('medición con cámara: máximo, marca de dolor y fin automático', async t
   assert.match(pkg, /# Mi caso: Hombro derecho/);
   assert.match(pkg, new RegExp(`máximo ${big}° · dolor en \\d+°`));
   assert.match(pkg, /nota: pinchazo a media subida/);
-  assert.match(pkg, /Resumen para el ortopedista en hebreo y en español/);
+  assert.match(pkg, /## D · Resumen para el ortopedista\nEn hebreo y en español/);
+  assert.match(pkg, /PLAN\n- Nombre del ejercicio \| series, repeticiones y cada cuánto\nFIN PLAN/);
   assert.deepEqual(errors, []);
 });
 
@@ -379,5 +380,203 @@ test('PIN: cifra datos, archivos y copia; bloquea, cambia, se olvida y se quita'
   assert.match(raw.ls, /texto-secreto-del-medico/);
   assert.deepEqual(raw.recs.map(r => [r.enc, r.buf, r.txt.includes('contenido-secreto')]), [[false, true, true]]);
   await page.reload(); await page.waitForSelector('[data-act=pinon]');
+  assert.deepEqual(errors, []);
+});
+
+
+// Respuesta final de Claude con los cinco títulos y el bloque PLAN (como pide la consulta).
+const RESPUESTA = `Gracias por las respuestas. Con todo esto:
+
+## A · Qué puede estar afectado
+1. **Hipótesis principal**: lesión de prueba en la cara interna.
+- A favor: dolor al girar.
+- En contra: sin bloqueo.
+
+## B · Alternativas a la cirugía
+- Fisioterapia guiada: 6–12 semanas. Evidencia sólida.
+- Infiltración: alivio corto.
+
+## C · Plan de ejercicios
+Fase 1 (semanas 1–2): control del dolor.
+PLAN
+- Sentadilla a la pared | 3x10, una vez al día
+- **Puente de glúteo** | 3x12, una vez al día
+- Bici estática | 10 minutos, día por medio
+FIN PLAN
+
+## D · Resumen para el ortopedista
+סיכום: כאב בברך ימין מאז אוגוסט.
+Resumen: dolor en rodilla derecha desde agosto.
+
+## E · Qué volver a medir
+- Flexión de rodilla cada 2 semanas.`;
+
+test('conclusiones de Claude y plan de ejercicios marcado cada día', async t => {
+  const { page, errors } = await newPage(t);
+  await createCase(page, 'rodilla', 'D');
+  await tab(page, 'diario');
+  assert.match(await page.textContent('.plan'), /Armar el plan a mano/);
+  await tab(page, 'consultar');
+  await page.fill('#cResp', RESPUESTA);
+  await page.click('[data-act=saveresp]');
+  await page.waitForSelector('.concl');
+  // Conclusiones separadas en partes
+  assert.match(await page.textContent('.concl .sec-A'), /Hipótesis principal: lesión de prueba/);
+  assert.match(await page.textContent('.concl .sec-B'), /Fisioterapia guiada/);
+  assert.equal(await page.locator('.concl .sec-D p[dir=auto]').count(), 2);
+  assert.match(await page.textContent('.concl .sec-E'), /cada 2 semanas/);
+  assert.equal(await page.locator('.concl .prose p', { hasText: /^FIN PLAN$/ }).count(), 0);
+  await page.click('.concl .sec-D summary');
+  await shot(page, '14-conclusiones');
+  // El plan quedó en Diario
+  await tab(page, 'diario');
+  assert.equal(await page.locator('.pchk').count(), 3);
+  assert.match(await page.textContent('.plan h3'), /0 de 3/);
+  assert.match(await page.textContent('.pchk >> nth=1'), /Puente de glúteo3x12, una vez al día/);
+  await page.click('.pchk >> nth=0'); await page.click('.pchk >> nth=1');
+  assert.match(await page.textContent('.plan h3'), /2 de 3/);
+  assert.equal(await page.locator('.wd.hoy.part').count(), 1);
+  await page.click('.pchk >> nth=2');
+  assert.equal(await page.locator('.wd.hoy.full').count(), 1);
+  await page.click('.pchk >> nth=2'); // desmarcar
+  assert.match(await page.textContent('.plan h3'), /2 de 3/);
+  // Días anteriores: uno completo y uno con una parte → cumplimiento
+  await page.evaluate(() => {
+    const c = DOC.data.cases[0], ids = c.plan.items.map(i => i.id), k = n => DOC.dayKey(new Date(Date.now() - n * 864e5));
+    c.plan.from = new Date(Date.now() - 3 * 864e5).toISOString();
+    c.plan.log[k(1)] = ids.slice(); c.plan.log[k(2)] = ids.slice(0, 1);
+    DOC.save(); DOC.render();
+  });
+  assert.match(await page.textContent('.plan'), /Últimos 4 días: completo 1, una parte 2, nada 1/);
+  await shot(page, '15-plan');
+  // Editar: cambiar la dosis, agregar uno y quitar otro
+  await page.click('.pedit summary');
+  await page.fill('[data-plandose] >> nth=0', '3x15, una vez al día');
+  await page.click('[data-act=planadd]');
+  await page.fill('[data-planname] >> nth=3', 'Estiramiento de isquios');
+  await page.click('[data-plandel] >> nth=2');
+  await page.waitForTimeout(400);
+  const items = await page.evaluate(() => DOC.data.cases[0].plan.items.map(i => i.name + '|' + i.dose));
+  assert.deepEqual(items, ['Sentadilla a la pared|3x15, una vez al día', 'Puente de glúteo|3x12, una vez al día', 'Estiramiento de isquios|']);
+  // La consulta lleva el plan y el cumplimiento
+  await tab(page, 'consultar');
+  const pkg = await page.textContent('#pkg');
+  assert.match(pkg, /## Plan de ejercicios que estoy haciendo[\s\S]*- Sentadilla a la pared — 3x15, una vez al día[\s\S]*Cumplimiento de los últimos 4 días/);
+  // Una respuesta nueva con otro plan pregunta antes de reemplazar (el diálogo se acepta en los tests)
+  await page.fill('#cResp', 'Sigue igual.\nPLAN\n- Caminar | 20 minutos\nFIN PLAN');
+  await page.click('[data-act=saveresp]');
+  await page.waitForTimeout(200);
+  assert.deepEqual(await page.evaluate(() => DOC.data.cases[0].plan.items.map(i => i.name)), ['Caminar']);
+  // La respuesta vieja deja volver a su plan
+  await page.click('details.card:has-text("Respuesta del") >> nth=1');
+  await page.click('details.card[open] [data-useplan]');
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => DOC.data.cases[0].plan.items.length), 3);
+  assert.deepEqual(errors, []);
+});
+
+test('pruebas sin cámara: un resultado por día, historial y consulta', async t => {
+  const { page, errors } = await newPage(t);
+  await createCase(page, 'hombro', 'D');
+  await tab(page, 'medir');
+  assert.equal(await page.locator('.prueba').count(), 8);
+  await page.click('.prueba:has-text("Empujar hacia afuera") summary');
+  assert.match(await page.textContent('.prueba:has-text("Empujar hacia afuera") ol'), /marco de una puerta/);
+  await page.click('.prueba:has-text("Empujar hacia afuera") [data-v="Duele"]');
+  await page.click('.prueba:has-text("Empujar hacia afuera") [data-v="Duele y está débil"]'); // cambia el de hoy
+  await page.click('.prueba:has-text("Mano a la nuca") [data-v="Duele"]');
+  await page.click('.prueba:has-text("Mano a la nuca") [data-v="Duele"]'); // tocar otra vez lo borra
+  assert.equal(await page.locator('.prueba:has-text("Empujar hacia afuera") .chip.on').count(), 1);
+  // Un resultado de otro día aparece como «Antes»
+  await page.evaluate(() => { DOC.data.cases[0].pruebas.push({ id: 'x', key: 'rotext', res: 'Duele', date: new Date(Date.now() - 9 * 864e5).toISOString() }); DOC.save(); DOC.render(); });
+  assert.match(await page.textContent('.prueba:has-text("Empujar hacia afuera")'), /Antes: Duele/);
+  assert.deepEqual(await page.evaluate(() => DOC.data.cases[0].pruebas.map(p => p.key + ':' + p.res).sort()), ['rotext:Duele', 'rotext:Duele y está débil']);
+  await shot(page, '16-pruebas');
+  await tab(page, 'consultar');
+  const pkg = await page.textContent('#pkg');
+  assert.match(pkg, /## Pruebas sin cámara \(las hice yo solo, lado derecho\)\n- Empujar hacia afuera con el codo pegado: Duele y está débil \([^)]+\) · antes: Duele/);
+  assert.ok(!/Mano a la nuca/.test(pkg));
+  assert.deepEqual(errors, []);
+});
+
+test('evolución: gráficos de dolor y de rango en el tiempo', async t => {
+  const { page, errors } = await newPage(t);
+  await createCase(page, 'rodilla', 'D');
+  await tab(page, 'diario');
+  assert.match(await page.textContent('.card:has(h3:text("Evolución"))'), /Cuando anotes el dolor/);
+  await page.evaluate(() => {
+    const c = DOC.data.cases[0], d = n => new Date(Date.now() - n * 864e5).toISOString();
+    c.diary = [[13, 6], [10, 6], [8, 5], [5, 4], [3, 3], [1, 3]].map(([n, p], i) => ({ id: 'd' + i, date: d(n), pain: p, note: '' }));
+    c.meds = [[20, 'D', 95], [10, 'D', 108], [1, 'D', 117], [20, 'I', 135], [1, 'I', 136]].map(([n, s, m], i) => ({ id: 'm' + i, test: 'rodilla_flex', side: s, date: d(n), max: m, marks: [] }));
+    DOC.save(); DOC.render();
+  });
+  assert.equal(await page.locator('svg.evo').count(), 2);
+  const txt = await page.textContent('.card:has(h3:text("Evolución"))');
+  assert.match(txt, /Promedio de los últimos 7 días: 3,3 · la semana anterior: 5,7/);
+  assert.match(txt, /Lado derecho: de 95° a 117° \(\+22°\)/);
+  assert.match(txt, /Diferencia con el otro lado hoy: 19°/);
+  await page.locator('svg.evo >> nth=1').scrollIntoViewIfNeeded();
+  await shot(page, '17-evolucion');
+  assert.deepEqual(errors, []);
+});
+
+test('aviso de copia de seguridad: nunca, al día y vencida', async t => {
+  const { page, errors } = await newPage(t);
+  await createCase(page, 'hombro', 'D');
+  await page.goto(base + '?test=1#/'); await page.waitForSelector('.cases');
+  assert.match(await page.textContent('#app'), /Todavía no tienes una copia de seguridad/);
+  await page.goto(base + '?test=1#/ajustes'); await page.waitForSelector('[data-act=export]');
+  assert.match(await page.textContent('#app'), /Todavía no hiciste ninguna copia/);
+  await Promise.all([page.waitForEvent('download'), page.click('[data-act=export]')]);
+  await page.waitForFunction(() => /Última copia:/.test(document.querySelector('#app').textContent));
+  await page.goto(base + '?test=1#/'); await page.waitForSelector('.cases');
+  assert.ok(!/copia de seguridad|última copia/i.test(await page.textContent('#app')));
+  await page.evaluate(() => { DOC.data.lastBackup = new Date(Date.now() - 20 * 864e5).toISOString(); DOC.save(); DOC.render(); });
+  assert.match(await page.textContent('#app'), /Tu última copia es de hace 20 días/);
+  assert.deepEqual(errors, []);
+});
+
+test('Face ID (passkey con PRF): activar, abrir, cambiar PIN y quitar', async t => {
+  const { page, errors } = await newPage(t);
+  // WebAuthn no acepta direcciones IP: esta prueba va por localhost, con un autenticador virtual con Face ID simulado.
+  const local = base.replace('127.0.0.1', 'localhost');
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('WebAuthn.enable', { enableUI: false });
+  await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true, hasPrf: true } });
+  await page.goto(local + '?test=1'); await page.waitForSelector('#app h1');
+  await createCase(page, 'hombro', 'D');
+  await page.fill('[data-q="inicioTxt"]', 'dato-de-prueba'); await page.waitForTimeout(400);
+  await page.goto(local + '?test=1#/ajustes'); await page.waitForSelector('[data-act=pinon]');
+  assert.equal(await page.locator('[data-act=bioon]').count(), 0); // sin PIN no se ofrece
+  await page.click('[data-act=pinon]');
+  await pinDialog(page, '135790', '135790');
+  await page.waitForSelector('[data-act=bioon]:not([hidden])');
+  await page.click('[data-act=bioon]');
+  await page.waitForSelector('[data-act=biooff]');
+  assert.match(await page.textContent('.bio'), /Se abre con Face ID/);
+  await shot(page, '18-faceid-ajustes');
+  // La copia no lleva la passkey
+  const backup = await page.evaluate(async () => JSON.parse(await (await DOC.exportAll()).text()));
+  assert.ok(backup.enc && !backup.lock.bio);
+  // Bloquear y abrir con Face ID
+  await page.click('[data-act=locknow]'); await page.waitForSelector('[data-act=biounlock]');
+  await shot(page, '19-bloqueo-faceid');
+  await page.click('[data-act=biounlock]');
+  await page.waitForSelector('[data-act=biooff]');
+  assert.equal(await page.evaluate(() => DOC.data.cases[0].q.inicioTxt), 'dato-de-prueba');
+  // Cambiar el PIN no quita Face ID
+  await page.click('[data-act=pinchange]');
+  await pinDialog(page, '135790');
+  await page.waitForSelector('#pin input[name=b]');
+  await page.fill('#pin input[name=a]', '246802'); await page.fill('#pin input[name=b]', '246802'); await page.click('#pin [type=submit]');
+  await page.waitForFunction(() => /PIN cambiado/.test(document.querySelector('#toast').textContent));
+  await page.reload(); await page.waitForSelector('[data-act=biounlock]');
+  await page.click('[data-act=biounlock]'); await page.waitForSelector('[data-act=biooff]');
+  // Quitar Face ID: vuelve a pedir solo el PIN
+  await page.click('[data-act=biooff]'); await page.waitForSelector('[data-act=bioon]');
+  await page.click('[data-act=locknow]'); await page.waitForSelector('#unlockF');
+  assert.equal(await page.locator('[data-act=biounlock]').count(), 0);
+  await page.fill('#pinIn', '246802'); await page.click('#unlockF [type=submit]');
+  await page.waitForSelector('[data-act=pinoff]');
   assert.deepEqual(errors, []);
 });

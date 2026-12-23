@@ -15,6 +15,12 @@ Con la app **instalada** (Safari → Compartir → Añadir a pantalla de inicio)
 - [ ] Salir de la app más de 5 minutos y volver: pide el PIN.
 - [ ] Exportar copia (cifrada) y borrar del iPhone la copia inicial sin cifrar (Archivos → doctor-copia-inicial.json).
 
+## 0d. Lo nuevo de la v8
+- [ ] Ajustes → con PIN activo aparece «Abrir con Face ID». Activar, bloquear y abrir con la cara. Si dice «Terminar de activar», tocarlo.
+- [ ] Medir → Pruebas sin cámara: marcar resultados; tocar dos veces la misma opción la borra.
+- [ ] Consultar → pegar la respuesta final de Claude: aparecen las partes A a E y el plan pasa a Diario. «Compartir» del resumen para el médico abre el menú del iPhone.
+- [ ] Diario → marcar ejercicios del día; ver el gráfico de evolución después de varias entradas.
+
 ## 1. Caso y historia
 - [ ] Crear un caso de hombro y uno de rodilla. Completar la historia; cerrar la app y volver: todo sigue ahí.
 - [ ] Marcar una señal de alarma: aparece el aviso rojo. Desmarcarla.

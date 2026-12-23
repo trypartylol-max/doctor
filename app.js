@@ -47,6 +47,14 @@
     }).filter(Boolean).join(' — ');
   };
 
+  // Días desde la última copia si ya toca hacer otra (14 o más), -1 si nunca hubo, null si no toca.
+  const BACKUP_DAYS = 14;
+  const backupDue = () => {
+    const lb = DOC.data.lastBackup; if (!lb) return -1;
+    const d = Math.floor((Date.now() - Date.parse(lb)) / 864e5);
+    return d >= BACKUP_DAYS ? d : null;
+  };
+
   // ---------- inicio ----------
   function viewInicio() {
     const cases = DOC.data.cases.slice().sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
@@ -55,6 +63,7 @@
     <main class="wrap">
       ${DOC.isIOS && !installed() ? `<div class="install"><b>Instálala antes de usarla:</b> Compartir → Añadir a pantalla de inicio, y ábrela desde el ícono. Lo que guardes aquí en Safari no pasa a la app instalada.</div>` : ''}
       ${cases.length && !DOC.lock.enabled() ? `<a class="install" href="#/ajustes">Ponle un PIN para cifrar tus datos en este teléfono →</a>` : ''}
+      ${cases.length && backupDue() != null ? `<a class="install" href="#/ajustes">${backupDue() < 0 ? 'Todavía no tienes una copia de seguridad.' : `Tu última copia es de hace ${backupDue()} días.`} Guarda una ahora →</a>` : ''}
       ${cases.length ? `<ul class="cases">${cases.map(c => {
         const R = DOC.REGIONS[c.region], al = (c.q && c.q.alarma || []).length, ms = medSummary(c);
         return `<li><a class="case" href="#/caso/${c.id}"><div><b>${esc(c.title)}</b>${al ? '<span class="badge red">alarma</span>' : ''}</div>
@@ -79,10 +88,11 @@
   function viewLock() {
     return `<header class="top"><h1>Doctor</h1></header>
     <main class="wrap">
-      <form class="card" id="unlockF" autocomplete="off"><h3>Escribe tu PIN</h3>
+      ${DOC.bio.enabled() ? '<button class="primary big" data-act="biounlock">Abrir con Face ID</button>' : ''}
+      <form class="card" id="unlockF" autocomplete="off"><h3>${DOC.bio.enabled() ? 'O escribe tu PIN' : 'Escribe tu PIN'}</h3>
         <input type="password" id="pinIn" inputmode="numeric" autocomplete="off" enterkeyhint="go" aria-label="PIN">
         <p class="status" id="pinErr" role="alert"></p>
-        <button class="primary" type="submit">Abrir</button></form>
+        <button class="${DOC.bio.enabled() ? '' : 'primary'}" type="submit">Abrir</button></form>
       <details class="card"><summary>Olvidé el PIN</summary>
         <p class="hint">Sin el PIN no hay forma de leer los datos: están cifrados. Puedes borrar todo y empezar de cero, y después importar una copia si tienes una (pide el PIN que tenía la app cuando se hizo).</p>
         <button class="danger" data-act="reset">Borrar todo y empezar de cero</button></details>
@@ -170,7 +180,7 @@
 
   function tabMedir(c) {
     const R = DOC.REGIONS[c.region];
-    if (!R.tests.length) return '<p class="mute">Por ahora la medición con cámara funciona para hombro y rodilla.</p>';
+    if (!R.tests.length) return '<p class="mute">Por ahora la medición con cámara funciona para hombro y rodilla.</p>' + DOC.ui.pruebas(c);
     const inj = c.side || 'D', oth = inj === 'D' ? 'I' : 'D';
     const cards = R.tests.map(k => {
       const T = DOC.TESTS[k], a = lastMed(c, k, inj), b = lastMed(c, k, oth);
@@ -184,16 +194,18 @@
     }).join('');
     const hist = (c.meds || []).slice().sort((a, b) => b.date.localeCompare(a.date));
     return `<p class="hint">Mide los dos lados: la diferencia entre el sano y el lesionado es el dato más útil. Teléfono apoyado, buena luz y ropa ajustada.</p>${cards}
-      ${hist.length ? `<details class="card"><summary>Historial (${hist.length})</summary><ul class="rows">${hist.map(m => `<li><div><b>${esc(DOC.TESTS[m.test].short)} ${DOC.SIDES[m.side]} · ${m.max}°</b><small>${fmtDate(m.date)}${m.note ? ' · ' + esc(m.note) : ''}</small></div><button class="ghost sm" data-delmed="${m.id}" aria-label="Borrar medición">Borrar</button></li>`).join('')}</ul></details>` : ''}`;
+      ${hist.length ? `<details class="card"><summary>Historial (${hist.length})</summary><ul class="rows">${hist.map(m => `<li><div><b>${esc(DOC.TESTS[m.test].short)} ${DOC.SIDES[m.side]} · ${m.max}°</b><small>${fmtDate(m.date)}${m.note ? ' · ' + esc(m.note) : ''}</small></div><button class="ghost sm" data-delmed="${m.id}" aria-label="Borrar medición">Borrar</button></li>`).join('')}</ul></details>` : ''}
+      ${DOC.ui.pruebas(c)}`;
   }
 
   function tabDiario(c) {
     const d = (c.diary || []).slice().reverse();
-    return `<section class="card"><h3>¿Cómo está hoy?</h3>
+    return `${DOC.ui.plan(c)}<section class="card"><h3>¿Cómo está hoy?</h3>
       <label class="slider"><span>Dolor</span><input type="range" min="0" max="10" value="3" id="dPain"><output>3</output></label>
       <input id="dNote" placeholder="Nota: qué hiciste, qué dolió (opcional)">
       <button class="primary" data-act="diary">Guardar</button></section>
-      ${d.length ? `<ul class="rows">${d.map(x => `<li><div><b>${x.pain}/10</b><small>${fmtDate(x.date)}${x.note ? ' · ' + esc(x.note) : ''}</small></div><button class="ghost sm" data-deldiary="${x.id}">Borrar</button></li>`).join('')}</ul>` : '<p class="mute">Una entrada al día basta para ver la evolución.</p>'}`;
+      ${DOC.ui.evolucion(c)}
+      ${d.length ? `<h2 class="sec">Entradas</h2><ul class="rows">${d.map(x => `<li><div><b>${x.pain}/10</b><small>${fmtDate(x.date)}${x.note ? ' · ' + esc(x.note) : ''}</small></div><button class="ghost sm" data-deldiary="${x.id}">Borrar</button></li>`).join('')}</ul>` : '<p class="mute">Una entrada al día basta para ver la evolución.</p>'}`;
   }
 
   function tabArchivos(c) {
@@ -210,7 +222,7 @@
     const done = keys.filter(k => q[k] != null && q[k] !== '' && !(Array.isArray(q[k]) && !q[k].length)).length;
     const nf = (c.files || []).length, nm = (c.meds || []).length, nd = (c.diary || []).length;
     const prev = (c.consults || []).slice().reverse();
-    return `<section class="card"><h3>Qué va en la consulta</h3>
+    return `${DOC.ui.conclusiones(c)}<section class="card"><h3>Qué va en la consulta</h3>
       <ul class="check"><li class="${done >= 7 ? 'ok' : ''}">Historia: ${done} de ${keys.length} respuestas clave</li><li class="${nm ? 'ok' : ''}">Mediciones: ${nm}</li><li class="${nf ? 'ok' : ''}">Archivos: ${nf}</li><li class="${nd ? 'ok' : ''}">Diario: ${nd} entradas</li></ul>
       ${done < 7 ? '<p class="hint">Cuanto más completa la historia, menos preguntas tendrá que hacerte Claude.</p>' : ''}</section>
       <ol class="steps">
@@ -221,7 +233,7 @@
       <section class="card"><h3>4 · Guarda la respuesta</h3><p class="hint">Pega aquí el resumen final de Claude. Queda en el caso y va en la próxima consulta.</p>
         <textarea id="cResp" rows="5" placeholder="Pega aquí la respuesta de Claude"></textarea>
         <button class="primary" data-act="saveresp">Guardar respuesta</button></section>
-      ${prev.map(p => `<details class="card"><summary>Respuesta del ${fmtDate(p.date)}</summary><div class="resp">${esc(p.text)}</div><button class="ghost sm" data-delresp="${p.id}">Borrar</button></details>`).join('')}
+      ${prev.map(p => `<details class="card"><summary>Respuesta del ${fmtDate(p.date)}</summary><div class="resp">${esc(p.text)}</div><div class="row">${DOC.plan.parse(p.text) ? `<button class="sm" data-useplan="${p.id}">Usar su plan de ejercicios</button>` : ''}<button class="ghost sm" data-delresp="${p.id}">Borrar</button></div></details>`).join('')}
       <details class="card"><summary>Ver el texto que se copia</summary><pre class="pkg" id="pkg">${esc(DOC.buildConsult(c))}</pre></details>`;
   }
 
@@ -239,10 +251,14 @@
       <section class="card"><h3>Bloqueo con PIN</h3>${DOC.lock.enabled()
         ? `<p class="hint">Activado: los datos, los archivos y las copias están cifrados. Se pide el PIN al abrir la app y después de 5 minutos fuera.</p>
           <div class="row"><button data-act="locknow">Bloquear ahora</button><button data-act="pinchange">Cambiar PIN</button></div>
+          <div class="bio">${DOC.bio.enabled() ? '<p class="mute">✓ Se abre con Face ID. El PIN sigue sirviendo.</p><button class="ghost sm" data-act="biooff">Quitar Face ID</button>'
+            : DOC.bio.pending() ? '<button class="primary" data-act="biofinish">Terminar de activar Face ID</button>'
+            : '<button data-act="bioon" id="bioBtn" hidden>Abrir con Face ID</button>'}</div>
           <button class="ghost sm" data-act="pinoff">Quitar el PIN</button>`
         : `<p class="hint">Cifra los datos y archivos guardados en este teléfono, y las copias. Se pide al abrir la app y después de 5 minutos fuera. Si olvidas el PIN, no hay forma de recuperar los datos.</p>
           <button class="primary" data-act="pinon">Activar PIN</button>`}</section>
       <section class="card"><h3>Copia de seguridad</h3><p class="hint">Todo vive en este teléfono. Guarda una copia de vez en cuando (incluye los archivos). ${DOC.lock.enabled() ? 'La copia va cifrada: se abre con el PIN que tengas al hacerla.' : '<b>La copia no va cifrada</b>: activa el PIN para cifrarla.'}</p>
+        <p class="mute">${DOC.data.lastBackup ? 'Última copia: ' + fmtDate(DOC.data.lastBackup) : 'Todavía no hiciste ninguna copia.'}</p>
         <div class="row"><button data-act="export">Exportar copia</button><label class="btn">Importar copia<input type="file" id="impIn" accept="application/json,.json"></label></div></section>
       <section class="card"><h3>Instalar</h3><p class="hint">En Safari: Compartir → Añadir a pantalla de inicio. Así funciona sin conexión y a pantalla completa.</p><p class="mute" id="offline"></p></section>
       <button class="danger" data-act="wipe">Borrar todos los datos</button>
@@ -263,7 +279,7 @@
     if (DOC._lastHash !== scrollKey) window.scrollTo(0, 0);
     DOC._lastHash = scrollKey;
     $$('img[data-thumb]').forEach(async img => { const b = await DOC.blobs.get(img.dataset.thumb).catch(() => null); if (b) { const u = URL.createObjectURL(b); urls.push(u); img.src = u; } });
-    if (r.view === 'ajustes') offlineStatus();
+    if (r.view === 'ajustes') { offlineStatus(); const bb = $('#bioBtn'); if (bb) DOC.bio.supported().then(ok => { bb.hidden = !ok; }); }
     // Los archivos para Compartir se preparan al entrar en Consultar (ver shareFiles).
     ready.files = null; ready.key = ''; ready.backup = null;
     if (r.view === 'caso' && r.tab === 'consultar') { const k = r.id + location.hash; ready.key = k; filesOf(DOC.caseById(r.id)).then(f => { if (ready.key === k) ready.files = f; }); }
@@ -344,6 +360,18 @@
       c.files = c.files.filter(x => x.id !== t.dataset.delfile); DOC.save(); DOC.render(); return;
     }
     if (t.dataset.open) { openFile(c, t.dataset.open); return; }
+    if (t.dataset.prueba) { DOC.setPrueba(c, t.dataset.prueba, t.dataset.v); touch(c); DOC.save(); DOC.render(); return; }
+    if (t.dataset.plandone) { DOC.plan.toggle(c, t.dataset.plandone); touch(c); DOC.save(); DOC.render(); return; }
+    if (t.dataset.plandel) {
+      c.plan.items = c.plan.items.filter(i => i.id !== t.dataset.plandel);
+      if (!c.plan.items.length) c.plan = null;
+      DOC.ui.editOpen = !!c.plan; touch(c); DOC.save(); DOC.render(); return;
+    }
+    if (t.dataset.useplan) {
+      const items = DOC.plan.parse((c.consults.find(x => x.id === t.dataset.useplan) || {}).text);
+      if (items && (!c.plan || confirm(`¿Reemplazar tu plan por este (${items.length} ejercicios)?`))) { setPlan(c, items); DOC.toast('Plan actualizado: está en Diario'); DOC.render(); }
+      return;
+    }
 
     const act = t.dataset.act;
     if (act === 'create') {
@@ -368,7 +396,41 @@
     } else if (act === 'saveresp') {
       const v = $('#cResp').value.trim(); if (!v) return;
       (c.consults = c.consults || []).push({ id: DOC.uid(), date: new Date().toISOString(), text: v });
-      touch(c); DOC.save(); DOC.render(); DOC.toast('Respuesta guardada');
+      // Si trae un bloque PLAN, pasa a ser el plan de ejercicios (pregunta antes de reemplazar uno que ya existe).
+      const items = DOC.plan.parse(v);
+      const usar = items && (!c.plan || confirm(`La respuesta trae un plan de ${items.length} ejercicios. ¿Usarlo en vez del actual?`));
+      if (usar) setPlan(c, items);
+      touch(c); DOC.save(); DOC.render(); DOC.toast(usar ? 'Respuesta guardada. El plan está en Diario.' : 'Respuesta guardada');
+    } else if (act === 'copyresumen' || act === 'shareresumen') {
+      const k = DOC.conclusions((c.consults.slice(-1)[0] || {}).text), txt = k && k.D;
+      if (!txt) return;
+      if (act === 'shareresumen' && navigator.share) { try { await navigator.share({ title: 'Resumen para el médico', text: txt }); } catch {} return; }
+      try { await navigator.clipboard.writeText(txt); DOC.toast('Resumen copiado'); } catch { DOC.toast('No pude copiar'); }
+    } else if (act === 'planadd') {
+      if (!c.plan) c.plan = { items: [], from: new Date().toISOString(), log: {} };
+      c.plan.items.push({ id: DOC.uid(), name: '', dose: '' });
+      DOC.ui.editOpen = true; touch(c); DOC.save(); DOC.render();
+      const ins = $$('[data-planname]'); if (ins.length) ins[ins.length - 1].focus();
+    } else if (act === 'planclear') {
+      if (!confirm('¿Borrar el plan de ejercicios y lo marcado?')) return;
+      c.plan = null; DOC.ui.editOpen = false; touch(c); DOC.save(); DOC.render();
+    } else if (act === 'bioon') {
+      try {
+        const r = await DOC.bio.enable();
+        DOC.toast(r === 'ok' ? 'Listo: se abre con Face ID' : 'Falta un paso: toca «Terminar de activar».');
+      } catch (err) { DOC.toast(bioError(err)); }
+      DOC.render();
+    } else if (act === 'biofinish') {
+      try { await DOC.bio.finish(); DOC.toast('Listo: se abre con Face ID'); } catch (err) { DOC.toast(bioError(err)); }
+      DOC.render();
+    } else if (act === 'biooff') {
+      DOC.bio.disable(); DOC.render(); DOC.toast('Face ID quitado: se abre con el PIN');
+    } else if (act === 'biounlock') {
+      const err = $('#pinErr');
+      try {
+        if (await DOC.bio.unlock()) { DOC.render(); return; }
+        if (err) err.textContent = 'No se pudo abrir con Face ID. Usa tu PIN.';
+      } catch (e) { if (err) err.textContent = bioError(e) + ' Usa Face ID otra vez o tu PIN.'; }
     } else if (act === 'export') {
       if (!ready.backup) {
         t.disabled = true; t.textContent = 'Preparando…';
@@ -379,6 +441,7 @@
       }
       const res = await shareFiles([ready.backup], 'Copia de Doctor', 'Copia descargada');
       if (res === 'retry') t.textContent = 'Guardar la copia (lista)'; else ready.backup = null;
+      if (res === 'ok' || res === 'download') { DOC.data.lastBackup = new Date().toISOString(); DOC.save(); DOC.render(); }
     } else if (act === 'wipe' || act === 'reset') {
       if (confirm('¿Borrar TODOS los casos, mediciones, archivos y el PIN de este teléfono?') && confirm('Última confirmación: no se puede deshacer.')) { await DOC.lock.reset(); location.hash = '#/'; DOC.render(); }
     } else if (act === 'pinon') {
@@ -401,6 +464,15 @@
       await lockNow();
     }
   });
+
+  function setPlan(c, items) { c.plan = { items, from: new Date().toISOString(), log: (c.plan && c.plan.log) || {} }; DOC.ui.editOpen = false; }
+  function bioError(err) {
+    const n = err && (err.name || err.message);
+    if (n === 'NotAllowedError' || n === 'AbortError') return 'Cancelado.';
+    if (n === 'noprf') return 'Este teléfono no permite abrir Doctor con Face ID. Sigue con el PIN.';
+    if (n === 'bloqueada') return 'Primero abre la app con el PIN.';
+    return 'No se pudo usar Face ID.';
+  }
 
   async function openFile(c, id) {
     const f = c.files.find(x => x.id === id), b = await DOC.blobs.get(id).catch(() => null);
@@ -427,6 +499,9 @@
       touch(c); saveSoon();
     } else if (t.dataset.case && c) {
       c[t.dataset.case] = t.value; $('.top .t').textContent = t.value || '—'; touch(c); saveSoon();
+    } else if ((t.dataset.planname || t.dataset.plandose) && c && c.plan) {
+      const it = c.plan.items.find(i => i.id === (t.dataset.planname || t.dataset.plandose));
+      if (it) { it[t.dataset.planname ? 'name' : 'dose'] = t.value; touch(c); saveSoon(); }
     } else if (t.dataset.p) {
       (DOC.data.profile = DOC.data.profile || {})[t.dataset.p] = t.value.trim(); saveSoon();
     } else if (t.id === 'dPain') t.nextElementSibling.textContent = t.value;

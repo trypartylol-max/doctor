@@ -3,6 +3,15 @@
 Formato: fecha · versión de caché (sw.js) · qué cambia · estado de validación.
 Estados: **validado en iPhone** · **probado en navegador** (Chromium, tamaño iPhone) · **sin probar**.
 
+## 2026-12-23 · v8 · Conclusiones ordenadas, plan diario, pruebas sin cámara, evolución, Face ID y aviso de copia
+- **Conclusiones de Claude** (Consultar): la consulta pide la respuesta final con títulos fijos (A a E) y la app la separa: qué puede estar afectado, alternativas a la cirugía, plan, resumen para el médico (con Copiar y Compartir; el hebreo se alinea a la derecha) y qué volver a medir.
+- **Plan de ejercicios** (Diario): la respuesta trae un bloque PLAN … FIN PLAN; al guardarla pasa a ser el plan (pregunta antes de reemplazar uno existente). Lista para marcar cada día, semana con días completos o parciales, cumplimiento de los últimos 14 días, edición a mano y «Usar su plan» en respuestas viejas. Plan y cumplimiento van en la consulta.
+- **Pruebas sin cámara** (Medir): 8 de hombro y 6 de rodilla, con pasos y opciones propias de cada una; un resultado por día, se ve el anterior. Van en la consulta. Solo anotan lo que se siente: no interpretan.
+- **Evolución** (Diario): gráficos de dolor y de rango por prueba (lado lesionado y sano, referencia), con promedio semanal y cambio desde la primera medición.
+- **Abrir con Face ID** (passkey con PRF): el secreto de la passkey envuelve la misma clave de datos; el PIN sigue sirviendo; cambiar el PIN no lo quita; las copias no lo llevan. Si Safari pide un segundo toque, queda el botón «Terminar de activar». Solo aparece si el teléfono lo permite.
+- **Aviso de copia de seguridad** en Inicio si nunca hubo copia o pasaron 14 días; fecha de la última en Ajustes. Importar una copia cuenta como copia.
+- Probado en navegador (Chromium 390×844, 14 tests, Face ID con autenticador virtual). Sin probar en iPhone.
+
 ## 2026-12-23 · v7 · Textos de ejemplo genéricos
 - Los ejemplos de Ajustes e Historia ya no describen un trabajo concreto. El historial del repo se reescribió sin datos personales.
 - Probado en navegador (9 tests).

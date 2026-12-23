@@ -1,4 +1,4 @@
-// Doctor · definiciones de la v1: regiones, preguntas y pruebas con cámara.
+// Doctor · definiciones: regiones, preguntas, pruebas con cámara y pruebas sin cámara.
 // Todo en español. Nada aquí diagnostica: ordena la información para la consulta.
 window.DOC = window.DOC || {};
 
@@ -64,6 +64,34 @@ DOC.TESTS = {
     pts: { I: [23, 25, 27], D: [24, 26, 28] }, metric: 'flex', ref: null, min: 15
   }
 };
+
+// Pruebas sin cámara: maniobras simples que la persona se hace sola. Solo se anota qué sintió;
+// la app no interpreta los resultados (eso queda para Claude y el médico).
+DOC.PRUEBAS = (() => {
+const FUERZA = ['Sin dolor y con fuerza', 'Duele', 'Débil comparado con el otro lado', 'Duele y está débil'];
+return {
+  hombro: [
+    { key: 'arco', name: 'Subir el brazo de lado', how: ['De pie, brazo estirado al costado.', 'Súbelo de lado despacio hasta arriba del todo y bájalo igual de despacio.', 'Fíjate en qué tramo aparece el dolor.'],
+      opts: ['Sin dolor', 'Duele en un tramo del medio y arriba ya no', 'Duele arriba del todo', 'Duele en todo el recorrido', 'No puedo subirlo'] },
+    { key: 'rotext', name: 'Empujar hacia afuera con el codo pegado', how: ['De pie junto al marco de una puerta.', 'Codo pegado al cuerpo y doblado en ángulo recto.', 'Apoya el dorso de la mano en el marco y empuja hacia afuera 5 segundos, sin mover el brazo.', 'Hazlo también con el otro brazo para comparar.'], opts: FUERZA },
+    { key: 'rotint', name: 'Empujar hacia adentro con el codo pegado', how: ['Igual que la anterior, pero con la palma contra el marco.', 'Empuja hacia adentro 5 segundos, sin mover el brazo.', 'Compara con el otro brazo.'], opts: FUERZA },
+    { key: 'lata', name: 'Brazo adelante y afuera, pulgar abajo', how: ['Brazo estirado a la altura del hombro, a medio camino entre adelante y el costado.', 'Gira la mano para que el pulgar mire hacia abajo, como vaciando una lata.', 'Sostén 10 segundos una botella de 1 litro, o pide a alguien que empuje suave hacia abajo.', 'Compara con el otro brazo.'], opts: FUERZA },
+    { key: 'espalda', name: 'Mano a la espalda', how: ['Lleva la mano por detrás de la espalda y súbela por la columna, como para rascarte.', 'Mira hasta dónde llega el pulgar y compara con el otro lado.'],
+      opts: ['Igual que el otro lado', 'Un poco menos que el otro', 'Solo hasta la cintura', 'Solo hasta el glúteo o el bolsillo', 'Duele mucho al intentarlo'] },
+    { key: 'nuca', name: 'Mano a la nuca', how: ['Lleva la mano detrás de la cabeza con el codo abierto hacia el costado.'], opts: ['Sin dolor', 'Duele', 'No llego'] },
+    { key: 'cruzar', name: 'Cruzar el brazo por delante', how: ['Lleva el brazo estirado por delante del pecho hacia el hombro contrario.', 'Con la otra mano, empuja suave el codo hacia ti.'], opts: ['Sin dolor', 'Duele arriba, en la punta del hombro', 'Duele en otra parte'] },
+    { key: 'bajar', name: 'Bajar el brazo muy despacio', how: ['Sube el brazo de lado hasta arriba, o hasta donde puedas.', 'Bájalo muy despacio, contando hasta 5.'], opts: ['Baja controlado', 'Duele al bajar', 'Se me cae de golpe en un tramo'] }
+  ],
+  rodilla: [
+    { key: 'cuclillas', name: 'Agacharte en cuclillas', how: ['Apóyate con las manos en una mesa.', 'Baja despacio en cuclillas lo que puedas, sin forzar.'], opts: ['Sin dolor', 'Duele por dentro', 'Duele por fuera', 'Duele adelante, en la rótula', 'No puedo bajar'] },
+    { key: 'giro', name: 'Girar con el pie apoyado', how: ['De pie sobre la pierna lesionada, con la rodilla un poco doblada.', 'Apóyate con las manos en una mesa.', 'Gira el cuerpo despacio a un lado y al otro, 3 veces. Si duele fuerte, para.'], opts: ['Sin dolor', 'Duele por dentro', 'Duele por fuera', 'Se traba o engancha', 'Siento que falla'] },
+    { key: 'escalon', name: 'Bajar un escalón', how: ['Baja un escalón despacio, primero con la pierna sana y luego con la lesionada.'], opts: ['Igual que con la otra', 'Duele', 'Me siento inseguro o falla'] },
+    { key: 'rodillas', name: 'Arrodillarte', how: ['Sobre algo blando, apoya las dos rodillas en el suelo.'], opts: ['Sin dolor', 'Duele adelante', 'Duele en otra parte', 'No puedo'] },
+    { key: 'estirar', name: 'Estirar del todo', how: ['Sentado en el suelo con las piernas estiradas.', 'Aprieta la parte de atrás de la rodilla contra el suelo.', 'Compara cuánto se estira con la otra.'], opts: ['Igual que la otra', 'Le falta un poco', 'Le falta bastante', 'Duele al estirar'] },
+    { key: 'hinchazon', name: 'Hinchazón después de moverte', how: ['Al final del día o después de entrenar, mira y compara las dos rodillas.'], opts: ['No se hincha', 'Un poco', 'Bastante'] }
+  ]
+};
+})();
 
 // «2026-08» → «ago 2026».
 DOC.fmtMonth = ym => { const m = /^(\d{4})-(\d{2})$/.exec(ym || ''); return m ? ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'][+m[2] - 1] + ' ' + m[1] : (ym || ''); };
