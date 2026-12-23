@@ -3,6 +3,9 @@
 Formato: fecha · versión de caché (sw.js) · qué cambia · estado de validación.
 Estados: **validado en iPhone** · **probado en navegador** (Chromium, tamaño iPhone) · **sin probar**.
 
+## 2026-12-23 · v10 · Barra de abajo
+- Inicio, Chequeo y Médico en una barra fija; reemplaza los dos botones de Inicio. Probado en navegador (15 tests). Sin probar en iPhone.
+
 ## 2026-12-23 · v9 · App simplificada y hoja para el médico
 - Sin pestañas. **Inicio**: zonas con tendencia (mejor, igual, peor) y próximo paso. **Chequeo**: un toque por zona. **Zona**: qué se sabe, próximo paso, plan y evolución; lo demás en una lista.
 - **Para el médico**: resumen y preguntas de todas las zonas, en hebreo o español, con preguntas propias, Copiar y Compartir. La respuesta más nueva de Claude reemplaza al resumen inicial.

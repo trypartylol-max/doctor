@@ -262,6 +262,9 @@
     else if (r.view === 'medico') app().innerHTML = DOC.ui.medico(DOC.data.cases, medLang());
     else if (r.view === 'lock') app().innerHTML = viewLock();
     else app().innerHTML = viewInicio();
+    const conBarra = r.view !== 'lock' && DOC.data.cases.length > 0;
+    if (conBarra) app().insertAdjacentHTML('beforeend', DOC.ui.bar(r.view));
+    document.body.classList.toggle('conbarra', conBarra);
     if (DOC._lastHash !== scrollKey) window.scrollTo(0, 0);
     DOC._lastHash = scrollKey;
     $$('img[data-thumb]').forEach(async img => { const b = await DOC.blobs.get(img.dataset.thumb).catch(() => null); if (b) { const u = URL.createObjectURL(b); urls.push(u); img.src = u; } });
