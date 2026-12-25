@@ -3,6 +3,9 @@
 Formato: fecha · versión de caché (sw.js) · qué cambia · estado de validación.
 Estados: **validado en iPhone** · **probado en navegador** (Chromium, tamaño iPhone) · **sin probar**.
 
+## 2026-12-25 · v11 · Icono nuevo
+- Fondo rojo con una curita, para distinguirla de las otras apps. Fuente: `tools/icono.svg`. Probado en navegador. Sin probar en iPhone.
+
 ## 2026-12-23 · v10 · Barra de abajo
 - Inicio, Chequeo y Médico en una barra fija; reemplaza los dos botones de Inicio. Probado en navegador (15 tests). Sin probar en iPhone.
 
