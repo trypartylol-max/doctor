@@ -3,6 +3,9 @@
 Formato: fecha · versión de caché (sw.js) · qué cambia · estado de validación.
 Estados: **validado en iPhone** · **probado en navegador** (Chromium, tamaño iPhone) · **sin probar**.
 
+## 2026-12-27 · sin cambio de versión · Aviso al panel al publicar
+- Al publicar en `main`, GitHub Actions (`.github/workflows/panel.yml`) escribe la fila de esta app en el panel «Tus proyectos» del Escritorio (fecha y título del cambio). Sin claves: usa el token firmado de GitHub. No toca la app. Sin probar en iPhone (no cambia la app).
+
 ## 2026-12-25 · v11 · Icono nuevo
 - Fondo rojo con una curita, para distinguirla de las otras apps. Fuente: `tools/icono.svg`. Probado en navegador. Sin probar en iPhone.
 

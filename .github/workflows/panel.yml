@@ -1,0 +1,32 @@
+# Avisa al panel «Tus proyectos» del Escritorio cada vez que se publica algo en main.
+# No usa claves: GitHub firma un token que solo sirve para decir «soy este repo, rama main».
+# Gratis: un paso de ~10 segundos por publicación. Si falla, no rompe nada ni marca error.
+name: Panel del Escritorio
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: panel-escritorio
+  cancel-in-progress: true
+
+jobs:
+  avisar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Escribir la fila de esta app
+        env:
+          MENSAJE: ${{ github.event.head_commit.message }}
+        run: |
+          TOKEN=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=escritorio-panel" | jq -r .value)
+          jq -n --arg m "$MENSAJE" '{mensaje: $m}' | curl -sS --max-time 20 -X POST \
+            -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" --data @- \
+            https://lmqibcpbppaxbggpsdjh.supabase.co/functions/v1/panel-github \
+            || echo "::warning::No se pudo avisar al panel (no afecta a la app)."
